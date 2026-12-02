@@ -7,6 +7,14 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-02
+
+### Added
+
+- Explicit `net10.0` and `net11.0` targets for `AspNet.Core.Dispatcher`, alongside `netstandard2.0`, `net8.0`
+  and `net9.0`. The test suite now runs on net8.0, net9.0, net10.0 and net11.0. No API changes.
+- `AspNet.Core.Dispatcher.Http` `1.0.0-preview.2`: the same `net10.0` and `net11.0` targets.
+
 ## [1.0.1] - 2026-12-02
 
 ### Changed
@@ -115,7 +123,8 @@ response to feedback before `1.0.0`.
 - Trimming and Native AOT are not supported; see
   [docs/architecture.md](docs/architecture.md#trimming-and-native-aot).
 
-[Unreleased]: https://github.com/nahidhasanswe/AspNetCore.Dispatcher/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/nahidhasanswe/AspNetCore.Dispatcher/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/nahidhasanswe/AspNetCore.Dispatcher/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/nahidhasanswe/AspNetCore.Dispatcher/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/nahidhasanswe/AspNetCore.Dispatcher/compare/v1.0.0-preview.1...v1.0.0
 [1.0.0-preview.1]: https://github.com/nahidhasanswe/AspNetCore.Dispatcher/releases/tag/v1.0.0-preview.1

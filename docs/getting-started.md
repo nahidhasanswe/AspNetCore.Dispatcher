@@ -12,10 +12,10 @@ Or in the project file:
 <PackageReference Include="AspNet.Core.Dispatcher" Version="1.0.0-preview.1" />
 ```
 
-The package targets `netstandard2.0`, `net8.0` and `net9.0`, so it works on modern .NET and on
-.NET Framework 4.6.1 and later. Its only dependency is
-`Microsoft.Extensions.DependencyInjection.Abstractions` (plus `Microsoft.Bcl.AsyncInterfaces` on
-`netstandard2.0`, for `IAsyncEnumerable`).
+The package targets `netstandard2.0`, `net8.0`, `net9.0`, `net10.0` and `net11.0`, so it works on modern
+.NET and on .NET Framework 4.6.1 and later. Its dependencies are
+`Microsoft.Extensions.DependencyInjection.Abstractions` and `Microsoft.Extensions.Logging.Abstractions`
+(plus `Microsoft.Bcl.AsyncInterfaces` and `System.Diagnostics.DiagnosticSource` on `netstandard2.0`).
 
 ## Register
 

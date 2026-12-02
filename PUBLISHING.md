@@ -125,7 +125,7 @@ dotnet pack src/AspNetCore.Dispatcher/AspNetCore.Dispatcher.csproj -c Release -o
 Inspect what you are about to publish:
 
 ```shell
-# Contents — expect lib/netstandard2.0, lib/net8.0, lib/net9.0, README.md, LICENSE
+# Contents — expect lib/netstandard2.0, lib/net8.0, lib/net9.0, lib/net10.0, lib/net11.0, README.md, LICENSE
 unzip -l ./artifacts/AspNet.Core.Dispatcher.1.0.0-preview.1.nupkg
 
 # Metadata
@@ -137,7 +137,7 @@ Checklist before pushing — a published version can never be replaced:
 - [ ] `dotnet test` passes
 - [ ] The version is what you intend, in the file and in the `.nupkg` name
 - [ ] A `.snupkg` was produced alongside the `.nupkg`
-- [ ] `lib/` has all three target frameworks, each with its `.xml` documentation file
+- [ ] `lib/` has every target framework, each with its `.xml` documentation file
 - [ ] `README.md` and `LICENSE` are in the package root
 - [ ] The README renders correctly — paste it into a markdown preview; every link in it must be
       absolute, since nuget.org cannot resolve relative paths

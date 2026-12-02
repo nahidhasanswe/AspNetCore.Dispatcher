@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>netstandard2.0;net8.0;net9.0</TargetFrameworks>
+    <TargetFrameworks>netstandard2.0;net8.0;net9.0;net10.0;net11.0</TargetFrameworks>
     <RootNamespace>AspNetCore.Dispatcher</RootNamespace>
     <AssemblyName>AspNetCore.Dispatcher</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
@@ -9,7 +9,7 @@
 
   <PropertyGroup Label="Package identity">
     <PackageId>AspNet.Core.Dispatcher</PackageId>
-    <VersionPrefix>1.0.1</VersionPrefix>
+    <VersionPrefix>1.1.0</VersionPrefix>
     <Title>AspNet.Core.Dispatcher</Title>
     <Authors>Nahid</Authors>
     <Company>Nahid</Company>
@@ -19,7 +19,7 @@
   <PropertyGroup Label="Package description">
     <Description>In-process messaging for .NET: send a request to a single handler, publish a notification to many, stream results with IAsyncEnumerable, and wrap it all in a pipeline of behaviors, pre/post processors and exception handlers. A complete, MediatR-compatible API surface under the AspNetCore.Dispatcher namespace, with assembly scanning for Microsoft.Extensions.DependencyInjection.</Description>
     <PackageTags>mediator;dispatcher;cqrs;mediatr;request;response;notification;pipeline;messaging;aspnetcore</PackageTags>
-    <PackageReleaseNotes>Documentation only: the package README now covers validation, Result, logging, tracing, the new publishers and the Http package. Full release notes: https://github.com/nahidhasanswe/AspNetCore.Dispatcher/blob/main/CHANGELOG.md</PackageReleaseNotes>
+    <PackageReleaseNotes>Adds explicit net10.0 and net11.0 targets, tested on net8.0 through net11.0. No API changes. Full release notes: https://github.com/nahidhasanswe/AspNetCore.Dispatcher/blob/main/CHANGELOG.md</PackageReleaseNotes>
   </PropertyGroup>
 
   <PropertyGroup Label="Package links and license">

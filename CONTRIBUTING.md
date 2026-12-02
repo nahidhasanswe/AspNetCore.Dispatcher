@@ -4,8 +4,10 @@ Thanks for taking a look. Issues and pull requests are both welcome.
 
 ## Build and test
 
-Requires the .NET 8 SDK or later. The library multi-targets `netstandard2.0`, `net8.0` and
-`net9.0`; the test project runs on `net8.0`.
+Requires the .NET 11 SDK to build every target (it also builds the older ones). The library
+multi-targets `netstandard2.0`, `net8.0`, `net9.0`, `net10.0` and `net11.0`; the test projects run on
+`net8.0` through `net11.0`, so test a framework with `dotnet test -f net10.0`. Only runtimes you have
+installed can run; CI runs them all.
 
 ```shell
 git clone https://github.com/nahidhasanswe/AspNetCore.Dispatcher.git

@@ -187,7 +187,7 @@ cfg.AddOpenBehavior(typeof(TimingBehavior<,>));
 
 | | |
 |---|---|
-| Frameworks | `netstandard2.0` (covers .NET Framework 4.6.1+), `net8.0`, `net9.0` |
+| Frameworks | `netstandard2.0` (covers .NET Framework 4.6.1+), `net8.0`, `net9.0`, `net10.0`, `net11.0`. Tests run on net8.0 through net11.0. |
 | Container | Any `IServiceCollection` / `IServiceProvider`. `AddDispatcher` uses only the standard abstractions. |
 | Trimming / Native AOT | Not supported. Handler pipelines are constructed with `MakeGenericType` and `Activator.CreateInstance`, which trimming cannot see. |
 | Thread safety | `IDispatcher` is safe to use concurrently. Handlers are resolved per call, so their own lifetime rules apply. |

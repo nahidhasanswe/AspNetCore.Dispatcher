@@ -28,6 +28,8 @@ jobs:
           dotnet-version: |
             8.0.x
             9.0.x
+            10.0.x
+            11.0.x
 
       # The two packages are versioned and released independently, each from its own tag.
       - name: Verify the tag matches the project version
