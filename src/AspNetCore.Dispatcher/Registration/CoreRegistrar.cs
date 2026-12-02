@@ -84,7 +84,7 @@ internal static class CoreRegistrar
             }
         }
 
-        return new DispatcherBehaviorPlan(entries);
+        return new DispatcherBehaviorPlan(entries, configuration.Lifetime, configuration.AutoRegisterRequestProcessors);
     }
 
     private static bool ProcessorsEnabled(List<ServiceDescriptor> processors, DispatcherServiceConfiguration configuration)

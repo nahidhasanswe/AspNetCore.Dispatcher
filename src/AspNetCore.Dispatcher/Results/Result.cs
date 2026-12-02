@@ -108,21 +108,30 @@ public sealed class Result<TValue> : IResultBase
 /// <typeparam name="TResponse">The response type of a request</typeparam>
 public static class ResultFailure<TResponse>
 {
-    // Written by the static constructor of Result<TValue>, which knows how to build its own failure.
-    internal static Func<Error, TResponse>? Factory;
+    private static Func<Error, TResponse>? _factory;
+
+    // Written by the static constructor of Result<TValue>, which knows how to build its own failure. There is no
+    // static constructor here: the two types would initialize each other, and concurrent first use could see one half done.
+    internal static Func<Error, TResponse>? Factory
+    {
+        get => _factory ?? Load();
+        set => _factory = value;
+    }
 
     [UnconditionalSuppressMessage("Trimming", "IL2059", Justification = "Result<TValue> is always instantiated by the handler that returns it, so its static constructor is preserved; for other types the call is a no-op.")]
-    static ResultFailure()
+    private static Func<Error, TResponse>? Load()
     {
         if (typeof(TResponse) == typeof(Result))
         {
-            Factory = static error => (TResponse)(object)Result.Failure(error);
+            _factory = static error => (TResponse)(object)Result.Failure(error);
         }
         else
         {
-            // For Result<T> this runs its static constructor, which fills Factory. For any other type it does nothing.
+            // For Result<T> this runs (or waits for) its static constructor, which fills the factory. For any other type it does nothing.
             System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(TResponse).TypeHandle);
         }
+
+        return _factory;
     }
 
     /// <summary>True when <typeparamref name="TResponse"/> is a result type that can represent a failure.</summary>

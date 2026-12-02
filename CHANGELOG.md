@@ -31,6 +31,10 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `DISP004`: an open generic exception handler or action will not run under Native AOT.
 - `AddDispatcher*` (scanning) is marked `RequiresUnreferencedCode` and `RequiresDynamicCode`.
 - `Result<T>.Failure` no longer uses reflection.
+- A request that declares more than one `IRequest<>` response now reaches the right handler for each `Send<T>`
+  (the dispatcher cached one wrapper per request type).
+- The source generator also finds `record class` handlers, honours the lifetime set on `AddDispatcherCore` and
+  `AutoRegisterRequestProcessors`, and throws a clear error when called before `AddDispatcherCore`.
 
 ## [1.1.0] - 2026-12-02
 

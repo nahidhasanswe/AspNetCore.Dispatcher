@@ -32,3 +32,16 @@ internal class NotificationHandlerWrapperImpl<TNotification> : NotificationHandl
         return publish(handlers, notification, cancellationToken);
     }
 }
+
+/// <summary>The wrapper for a notification that has no handlers: publishing it does nothing.</summary>
+internal sealed class NoNotificationHandlers : NotificationHandlerWrapper
+{
+    public static readonly NoNotificationHandlers Instance = new NoNotificationHandlers();
+
+    public override Task Handle(
+        INotification notification,
+        IServiceProvider serviceProvider,
+        Func<IEnumerable<NotificationHandlerExecutor>, INotification, CancellationToken, Task> publish,
+        CancellationToken cancellationToken)
+        => Task.CompletedTask;
+}

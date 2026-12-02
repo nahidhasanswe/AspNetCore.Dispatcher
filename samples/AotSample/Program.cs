@@ -61,6 +61,7 @@ await Check("notification reaches closed and open generic handlers", async () =>
     var entries = Drain();
     return entries.Contains("sold:book") && entries.Contains("audit:Sold");
 });
+await Check("notification with no handler is a no-op", async () => { await publisher.Publish(new Nobody()); return true; });
 await Check("stream", async () =>
 {
     var items = new List<int>();

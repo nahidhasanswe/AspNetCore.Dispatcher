@@ -502,4 +502,65 @@ public class FullGeneratedTests
         Assert.Equal(PipelineOf<PlaceOrder, Result<string>>(Scanned()), PipelineOf<PlaceOrder, Result<string>>(Generated()));
         Assert.DoesNotContain("DivideOnlyBehavior", PipelineOf<PlaceOrder, Result<string>>(Generated()));
     }
+
+    // --- code review regressions ---
+
+    public record RecordHandlerRequest : IRequest<int>;
+
+    public record class RecordHandler : IRequestHandler<RecordHandlerRequest, int>
+    {
+        public Task<int> Handle(RecordHandlerRequest request, CancellationToken cancellationToken) => Task.FromResult(7);
+    }
+
+    public record Dual : IRequest<string>, IRequest<int>;
+
+    public class DualHandler : IRequestHandler<Dual, string>, IRequestHandler<Dual, int>
+    {
+        Task<string> IRequestHandler<Dual, string>.Handle(Dual request, CancellationToken cancellationToken) => Task.FromResult("text");
+
+        Task<int> IRequestHandler<Dual, int>.Handle(Dual request, CancellationToken cancellationToken) => Task.FromResult(42);
+    }
+
+    [Fact]
+    public void The_generated_registration_needs_the_dispatcher_to_be_registered_first()
+    {
+        var error = Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddAspNetCoreDispatcherGeneratorsTestsDispatcherHandlers());
+        Assert.Contains("AddDispatcherCore", error.Message);
+    }
+
+    [Fact]
+    public void Generated_handlers_follow_the_configured_lifetime_unless_one_is_passed()
+    {
+        ServiceLifetime Of(IServiceCollection services) => services.Single(d => d.ServiceType == typeof(IRequestHandler<Divide, int>)).Lifetime;
+
+        Assert.Equal(ServiceLifetime.Scoped, Of(new ServiceCollection().AddDispatcherCore(c => c.Lifetime = ServiceLifetime.Scoped).AddAspNetCoreDispatcherGeneratorsTestsDispatcherHandlers()));
+        Assert.Equal(ServiceLifetime.Singleton, Of(new ServiceCollection().AddDispatcherCore(c => c.Lifetime = ServiceLifetime.Scoped).AddAspNetCoreDispatcherGeneratorsTestsDispatcherHandlers(ServiceLifetime.Singleton)));
+        Assert.Equal(ServiceLifetime.Transient, Of(new ServiceCollection().AddDispatcherCore().AddAspNetCoreDispatcherGeneratorsTestsDispatcherHandlers()));
+    }
+
+    [Fact]
+    public void Generated_processors_follow_AutoRegisterRequestProcessors()
+    {
+        static int Processors(IServiceCollection services) => services.Count(d => d.ServiceType.IsGenericType && d.ServiceType.GetGenericTypeDefinition() == typeof(IRequestPreProcessor<>));
+
+        Assert.Equal(0, Processors(new ServiceCollection().AddDispatcherCore().AddAspNetCoreDispatcherGeneratorsTestsDispatcherHandlers()));
+        Assert.True(Processors(new ServiceCollection().AddDispatcherCore(c => c.AutoRegisterRequestProcessors = true).AddAspNetCoreDispatcherGeneratorsTestsDispatcherHandlers()) > 0);
+    }
+
+    [Fact]
+    public async Task Record_class_handlers_are_registered()
+    {
+        using var provider = Build();
+        Assert.Equal(7, await provider.GetRequiredService<ISender>().Send(new RecordHandlerRequest()));
+    }
+
+    [Fact]
+    public async Task A_request_with_two_responses_reaches_the_right_handler()
+    {
+        using var provider = Build();
+        var sender = provider.GetRequiredService<ISender>();
+
+        Assert.Equal("text", await sender.Send<string>(new Dual()));
+        Assert.Equal(42, await sender.Send<int>(new Dual()));
+    }
 }

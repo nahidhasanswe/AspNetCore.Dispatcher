@@ -1,3 +1,4 @@
+using System;
 using System.ComponentModel;
 using Microsoft.Extensions.DependencyInjection;
 using AspNetCore.Dispatcher.Internal;
@@ -15,20 +16,41 @@ public static class DispatcherGeneratedRegistry
 {
     /// <summary>
     /// Finds the behavior plan that <c>AddDispatcherCore</c> registered, or null when the dispatcher was registered by
-    /// scanning (which closes its open generic behaviors on demand instead).
+    /// scanning (which closes its open generic behaviors on demand instead). Throws when neither was called first,
+    /// because the behaviors would otherwise be dropped without any sign of it.
     /// </summary>
     public static DispatcherBehaviorPlan? GetBehaviorPlan(IServiceCollection services)
     {
+        var dispatcherRegistered = false;
+
         foreach (var descriptor in services)
         {
             if (descriptor.ServiceType == typeof(DispatcherBehaviorPlan))
             {
                 return descriptor.ImplementationInstance as DispatcherBehaviorPlan;
             }
+
+            if (descriptor.ServiceType == typeof(IDispatcher))
+            {
+                dispatcherRegistered = true;
+            }
+        }
+
+        if (!dispatcherRegistered)
+        {
+            throw new InvalidOperationException(
+                "Call AddDispatcherCore (or AddDispatcher) before the generated Add<Assembly>DispatcherHandlers, " +
+                "otherwise the pipeline behaviors cannot be registered for the handlers.");
         }
 
         return null;
     }
+
+    /// <summary>
+    /// Whether pre and post processors found by the generator are registered. Follows
+    /// <c>AutoRegisterRequestProcessors</c>, as scanning does; always true when the dispatcher was registered by scanning.
+    /// </summary>
+    public static bool ProcessorsEnabled(DispatcherBehaviorPlan? plan) => plan == null || plan.ProcessorsEnabled;
 
     /// <summary>
     /// Pre-creates the wrapper for a request and its response, and closes the pipeline behaviors for it, in
@@ -37,7 +59,14 @@ public static class DispatcherGeneratedRegistry
     public static void AddRequest<TRequest, TResponse>(IServiceCollection services, DispatcherBehaviorPlan? plan)
         where TRequest : notnull, IRequest<TResponse>
     {
-        WrapperCache.Requests.TryAdd(typeof(TRequest), new RequestHandlerWrapperImpl<TRequest, TResponse>());
+        var wrapper = new RequestHandlerWrapperImpl<TRequest, TResponse>();
+
+        // The first response a request declares owns the per-type entry; any other goes by (request, response).
+        if (WrapperCache.Requests.GetOrAdd(typeof(TRequest), wrapper) is not RequestHandlerWrapper<TResponse>)
+        {
+            WrapperCache.RequestsByResponse.TryAdd((typeof(TRequest), typeof(TResponse)), wrapper);
+        }
+
         plan?.Apply<TRequest, TResponse>(services);
     }
 

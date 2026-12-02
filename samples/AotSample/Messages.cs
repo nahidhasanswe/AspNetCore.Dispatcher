@@ -129,6 +129,9 @@ public class AuditedAfter : IRequestPostProcessor<Audited, int>
 // Notifications: a closed handler and an open generic one.
 public record Sold(string Item) : INotification;
 
+// Deliberately has no handler: publishing it must be a no-op, as it is on the JIT.
+public record Nobody : INotification;
+
 public class SoldHandler : INotificationHandler<Sold>
 {
     public Task Handle(Sold notification, CancellationToken cancellationToken)

@@ -17,7 +17,18 @@ public sealed class DispatcherBehaviorPlan
 {
     private readonly List<PlanEntry> _entries;
 
-    internal DispatcherBehaviorPlan(List<PlanEntry> entries) => _entries = entries;
+    internal DispatcherBehaviorPlan(List<PlanEntry> entries, ServiceLifetime lifetime, bool processorsEnabled)
+    {
+        _entries = entries;
+        Lifetime = lifetime;
+        ProcessorsEnabled = processorsEnabled;
+    }
+
+    /// <summary>The lifetime configured for <c>AddDispatcherCore</c>, used for generated handlers unless one is passed.</summary>
+    public ServiceLifetime Lifetime { get; }
+
+    /// <summary>Whether scanned or generated pre and post processors are registered (<c>AutoRegisterRequestProcessors</c>).</summary>
+    public bool ProcessorsEnabled { get; }
 
     internal void Apply<TRequest, TResponse>(IServiceCollection services)
         where TRequest : notnull

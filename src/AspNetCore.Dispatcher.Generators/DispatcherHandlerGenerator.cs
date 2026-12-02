@@ -50,6 +50,9 @@ public sealed class DispatcherHandlerGenerator : IIncrementalGenerator
         DiagnosticSeverity.Info,
         isEnabledByDefault: true);
 
+    // Scanning registers processors only when AutoRegisterRequestProcessors is on; so does the generated code.
+    private const string ProcessorGuard = "            if (global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.ProcessorsEnabled(plan))";
+
     private static readonly ContractSpec[] Specs =
     {
         new ContractSpec("AspNetCore.Dispatcher.IRequestHandler`2", Kind.Request, unique: true, wrapper: true, openAllowed: false),
@@ -67,7 +70,7 @@ public sealed class DispatcherHandlerGenerator : IIncrementalGenerator
     {
         var handlers = context.SyntaxProvider
             .CreateSyntaxProvider(
-                static (node, _) => node is ClassDeclarationSyntax { BaseList: not null },
+                static (node, _) => node is TypeDeclarationSyntax { BaseList: not null } and (ClassDeclarationSyntax or RecordDeclarationSyntax),
                 static (syntaxContext, cancellationToken) => Analyze(syntaxContext, cancellationToken))
             .Where(static model => model != null)
             .Select(static (model, _) => model!)
@@ -82,14 +85,14 @@ public sealed class DispatcherHandlerGenerator : IIncrementalGenerator
 
     private static HandlerModel? Analyze(GeneratorSyntaxContext context, System.Threading.CancellationToken cancellationToken)
     {
-        var declaration = (ClassDeclarationSyntax)context.Node;
+        var declaration = (TypeDeclarationSyntax)context.Node;
 
         if (context.SemanticModel.GetDeclaredSymbol(declaration, cancellationToken) is not INamedTypeSymbol type)
         {
             return null;
         }
 
-        if (type.IsAbstract || type.IsStatic)
+        if (type.IsAbstract || type.IsStatic || type.IsValueType)
         {
             return null;
         }
@@ -169,38 +172,44 @@ public sealed class DispatcherHandlerGenerator : IIncrementalGenerator
             switch (spec.Kind)
             {
                 case Kind.VoidRequest:
-                    code.AppendLine($"            services.TryAdd(new ServiceDescriptor(typeof({service}), typeof({implementation}), lifetime));");
-                    code.AppendLine($"            services.TryAdd(new ServiceDescriptor(typeof(global::AspNetCore.Dispatcher.IRequestHandler<{arguments[0]}, global::AspNetCore.Dispatcher.Unit>), typeof(global::AspNetCore.Dispatcher.Internal.VoidRequestHandlerAdapter<{arguments[0]}>), lifetime));");
+                    code.AppendLine($"            services.TryAdd(new ServiceDescriptor(typeof({service}), typeof({implementation}), effectiveLifetime));");
+                    code.AppendLine($"            services.TryAdd(new ServiceDescriptor(typeof(global::AspNetCore.Dispatcher.IRequestHandler<{arguments[0]}, global::AspNetCore.Dispatcher.Unit>), typeof(global::AspNetCore.Dispatcher.Internal.VoidRequestHandlerAdapter<{arguments[0]}>), effectiveLifetime));");
                     code.AppendLine($"            global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.AddRequest<{arguments[0]}, global::AspNetCore.Dispatcher.Unit>(services, plan);");
                     break;
 
                 case Kind.Request:
-                    code.AppendLine($"            services.TryAdd(new ServiceDescriptor(typeof({service}), typeof({implementation}), lifetime));");
+                    code.AppendLine($"            services.TryAdd(new ServiceDescriptor(typeof({service}), typeof({implementation}), effectiveLifetime));");
                     code.AppendLine($"            global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.AddRequest<{arguments[0]}, {arguments[1]}>(services, plan);");
                     break;
 
                 case Kind.Stream:
-                    code.AppendLine($"            services.TryAdd(new ServiceDescriptor(typeof({service}), typeof({implementation}), lifetime));");
+                    code.AppendLine($"            services.TryAdd(new ServiceDescriptor(typeof({service}), typeof({implementation}), effectiveLifetime));");
                     code.AppendLine($"            global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.AddStream<{arguments[0]}, {arguments[1]}>();");
                     break;
 
                 case Kind.Notification:
-                    code.AppendLine($"            services.TryAddEnumerable(new ServiceDescriptor(typeof({service}), typeof({implementation}), lifetime));");
+                    code.AppendLine($"            services.TryAddEnumerable(new ServiceDescriptor(typeof({service}), typeof({implementation}), effectiveLifetime));");
                     code.AppendLine($"            global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.AddNotification<{arguments[0]}>();");
                     break;
 
                 case Kind.ExceptionHandler:
-                    code.AppendLine($"            services.TryAddEnumerable(new ServiceDescriptor(typeof({service}), typeof({implementation}), lifetime));");
+                    code.AppendLine($"            services.TryAddEnumerable(new ServiceDescriptor(typeof({service}), typeof({implementation}), effectiveLifetime));");
                     code.AppendLine($"            global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.AddExceptionHandler<{arguments[0]}, {arguments[1]}, {arguments[2]}>();");
                     break;
 
                 case Kind.ExceptionAction:
-                    code.AppendLine($"            services.TryAddEnumerable(new ServiceDescriptor(typeof({service}), typeof({implementation}), lifetime));");
+                    code.AppendLine($"            services.TryAddEnumerable(new ServiceDescriptor(typeof({service}), typeof({implementation}), effectiveLifetime));");
                     code.AppendLine($"            global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.AddExceptionAction<{arguments[0]}, {arguments[1]}>();");
                     break;
 
+                case Kind.PreProcessor:
+                case Kind.PostProcessor:
+                    code.AppendLine(ProcessorGuard);
+                    code.AppendLine($"                services.TryAddEnumerable(new ServiceDescriptor(typeof({service}), typeof({implementation}), effectiveLifetime));");
+                    break;
+
                 default:
-                    code.AppendLine($"            services.TryAddEnumerable(new ServiceDescriptor(typeof({service}), typeof({implementation}), lifetime));");
+                    code.AppendLine($"            services.TryAddEnumerable(new ServiceDescriptor(typeof({service}), typeof({implementation}), effectiveLifetime));");
                     break;
             }
 
@@ -240,7 +249,16 @@ public sealed class DispatcherHandlerGenerator : IIncrementalGenerator
             var implementation = type.ConstructUnboundGenericType().ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
             var code = new StringBuilder();
-            code.AppendLine($"            services.TryAddEnumerable(new ServiceDescriptor(typeof({service}), typeof({implementation}), lifetime));");
+
+            if (spec.Kind == Kind.PreProcessor || spec.Kind == Kind.PostProcessor)
+            {
+                code.AppendLine(ProcessorGuard);
+                code.AppendLine($"                services.TryAddEnumerable(new ServiceDescriptor(typeof({service}), typeof({implementation}), effectiveLifetime));");
+            }
+            else
+            {
+                code.AppendLine($"            services.TryAddEnumerable(new ServiceDescriptor(typeof({service}), typeof({implementation}), effectiveLifetime));");
+            }
 
             model.Registrations.Add(new Registration(null, code.ToString()));
 
@@ -307,9 +325,10 @@ public sealed class DispatcherHandlerGenerator : IIncrementalGenerator
         builder.AppendLine($"    public static class {identifier}DispatcherRegistration");
         builder.AppendLine("    {");
         builder.AppendLine($"        /// <summary>Registers every handler, validator, exception handler, exception action and request processor of <c>{assemblyName}</c> without scanning.</summary>");
-        builder.AppendLine($"        public static IServiceCollection Add{identifier}DispatcherHandlers(this IServiceCollection services, ServiceLifetime lifetime = ServiceLifetime.Transient)");
+        builder.AppendLine($"        public static IServiceCollection Add{identifier}DispatcherHandlers(this IServiceCollection services, ServiceLifetime? lifetime = null)");
         builder.AppendLine("        {");
         builder.AppendLine("            var plan = global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.GetBehaviorPlan(services);");
+        builder.AppendLine("            var effectiveLifetime = lifetime ?? plan?.Lifetime ?? ServiceLifetime.Transient;");
 
         foreach (var model in models)
         {
@@ -505,7 +524,7 @@ public sealed class DispatcherHandlerGenerator : IIncrementalGenerator
 
         public string Implementation { get; }
 
-        // A location tied to the syntax tree, so `#pragma warning disable DISP002` and
+        // Deliberate trade-off: a location tied to the syntax tree, so `#pragma warning disable DISP002` and
         // .editorconfig severities apply to the diagnostics reported against it.
         public Location Location { get; }
 

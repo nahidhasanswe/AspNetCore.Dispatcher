@@ -61,6 +61,23 @@ public class Dispatcher : IDispatcher
             return typed.Handle(request, _serviceProvider, cancellationToken);
         }
 
+        // A request can declare several responses; the per-type cache keeps the first, the rest are found by response.
+        if (WrapperCache.RequestsByResponse.TryGetValue((request.GetType(), typeof(TResponse)), out var byResponse)
+            && byResponse is RequestHandlerWrapper<TResponse> typedByResponse)
+        {
+            return typedByResponse.Handle(request, _serviceProvider, cancellationToken);
+        }
+
+        if (HasOtherResponse(request.GetType(), typeof(TResponse)))
+        {
+            var other = WrapperCache.RequestsByResponse.GetOrAdd((request.GetType(), typeof(TResponse)), static key => CreateRequestHandler(key.Request, key.Response));
+
+            if (other is RequestHandlerWrapper<TResponse> typedOther)
+            {
+                return typedOther.Handle(request, _serviceProvider, cancellationToken);
+            }
+        }
+
         // IRequest<out TResponse> is covariant, so the static TResponse can be a base of the response
         // the request really declares. The wrapper is built for the declared response type.
         return HandleAndCast<TResponse>(handler.Handle(request, _serviceProvider, cancellationToken));
@@ -198,6 +215,21 @@ public class Dispatcher : IDispatcher
         }
     }
 
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = ReflectionFallback)]
+    private static bool HasOtherResponse(Type requestType, Type response)
+    {
+        // Only a request that really implements IRequest<response> exactly, and is not the cached wrapper's response.
+        foreach (var candidate in requestType.GetInterfaces())
+        {
+            if (candidate.IsGenericType && candidate.GetGenericTypeDefinition() == typeof(IRequest<>) && candidate.GetGenericArguments()[0] == response)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static async Task<TResponse> HandleAndCast<TResponse>(Task<object?> task)
         => (TResponse)(await task.ConfigureAwait(false))!;
 
@@ -233,7 +265,14 @@ public class Dispatcher : IDispatcher
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = ReflectionFallback)]
     private static NotificationHandlerWrapper CreateNotificationHandler(Type notificationType)
     {
-        RequireDynamicCode(notificationType);
+#if NET
+        // The generated registration pre-creates a wrapper for every notification that has a handler. Under Native AOT
+        // a notification without one is therefore a notification with no handlers, which publishes as a no-op.
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            return NoNotificationHandlers.Instance;
+        }
+#endif
 
         var wrapper = Activator.CreateInstance(typeof(NotificationHandlerWrapperImpl<>).MakeGenericType(notificationType))
                       ?? throw new InvalidOperationException($"Could not create wrapper for type {notificationType}");
