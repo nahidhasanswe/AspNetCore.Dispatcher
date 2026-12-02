@@ -100,8 +100,10 @@ public sealed class DispatcherHandlerGenerator : IIncrementalGenerator
         var compilation = context.SemanticModel.Compilation;
 
         // Without the dispatcher itself there is nothing to register. The newer contracts may be missing
-        // from an older dispatcher version, so each is looked up on its own.
-        if (compilation.GetTypeByMetadataName(Specs[0].MetadataName) == null)
+        // from an older dispatcher version, so each is looked up on its own (once per compilation, see ResolveContracts).
+        var contracts = ResolveContracts(compilation);
+
+        if (contracts[0] == null)
         {
             return null;
         }
@@ -110,13 +112,13 @@ public sealed class DispatcherHandlerGenerator : IIncrementalGenerator
 
         foreach (var contract in type.AllInterfaces)
         {
-            foreach (var spec in Specs)
+            for (var i = 0; i < Specs.Length; i++)
             {
-                var symbol = compilation.GetTypeByMetadataName(spec.MetadataName);
+                var symbol = contracts[i];
 
                 if (symbol != null && SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, symbol))
                 {
-                    matches.Add((spec, contract));
+                    matches.Add((Specs[i], contract));
                 }
             }
         }
@@ -141,6 +143,16 @@ public sealed class DispatcherHandlerGenerator : IIncrementalGenerator
 
         return model;
     }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, INamedTypeSymbol?[]> ContractCache
+        = new System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, INamedTypeSymbol?[]>();
+
+    /// <summary>
+    /// The contract symbols, in <see cref="Specs"/> order, looked up once per compilation instead of once per class.
+    /// The table is keyed weakly, so a replaced compilation is not kept alive.
+    /// </summary>
+    private static INamedTypeSymbol?[] ResolveContracts(Compilation compilation)
+        => ContractCache.GetValue(compilation, static c => Specs.Select(spec => c.GetTypeByMetadataName(spec.MetadataName)).ToArray());
 
     private static void AnalyzeClosed(
         Compilation compilation,
