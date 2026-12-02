@@ -76,4 +76,26 @@ public static class ServiceCollectionExtensions
     /// <param name="services">Service collection</param>
     public static IServiceCollection AddDispatcherFromAssemblyContaining<T>(this IServiceCollection services)
         => services.AddDispatcher(configuration => configuration.RegisterServicesFromAssemblyContaining<T>());
+
+    /// <summary>
+    /// Registers the dispatcher, publisher and built-in pipeline services <b>without scanning any assembly</b>.
+    /// Pair it with the registration methods emitted by <c>AspNet.Core.Dispatcher.Generators</c>
+    /// (for example <c>AddOrdersDispatcherHandlers()</c>) to avoid reflection at startup.
+    /// </summary>
+    /// <param name="services">The service collection</param>
+    /// <param name="configuration">Optional configuration: behaviors, publisher, lifetime</param>
+    public static IServiceCollection AddDispatcherCore(this IServiceCollection services, Action<DispatcherServiceConfiguration>? configuration = null)
+    {
+        if (services == null)
+        {
+            throw new ArgumentNullException(nameof(services));
+        }
+
+        var serviceConfiguration = new DispatcherServiceConfiguration();
+        configuration?.Invoke(serviceConfiguration);
+
+        ServiceRegistrar.AddRequiredServices(services, serviceConfiguration);
+
+        return services;
+    }
 }

@@ -18,9 +18,9 @@ namespace AspNetCore.Dispatcher;
 /// </summary>
 public class Dispatcher : IDispatcher
 {
-    private static readonly ConcurrentDictionary<Type, RequestHandlerBase> RequestHandlers = new ConcurrentDictionary<Type, RequestHandlerBase>();
-    private static readonly ConcurrentDictionary<Type, NotificationHandlerWrapper> NotificationHandlers = new ConcurrentDictionary<Type, NotificationHandlerWrapper>();
-    private static readonly ConcurrentDictionary<Type, StreamRequestHandlerBase> StreamRequestHandlers = new ConcurrentDictionary<Type, StreamRequestHandlerBase>();
+    private static readonly ConcurrentDictionary<Type, RequestHandlerBase> RequestHandlers = WrapperCache.Requests;
+    private static readonly ConcurrentDictionary<Type, NotificationHandlerWrapper> NotificationHandlers = WrapperCache.Notifications;
+    private static readonly ConcurrentDictionary<Type, StreamRequestHandlerBase> StreamRequestHandlers = WrapperCache.Streams;
 
     private readonly IServiceProvider _serviceProvider;
     private readonly INotificationPublisher _publisher;

@@ -7,6 +7,13 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `AddDispatcherCore`: registers the dispatcher and built-in pipeline services without scanning any assembly.
+- `DispatcherGeneratedRegistry`, infrastructure that lets generated code pre-create the per-message wrappers.
+- New package `AspNet.Core.Dispatcher.Generators` (`1.0.0-preview.1`): a source generator that emits
+  `Add{Assembly}DispatcherHandlers()` for request, void request, notification and stream handlers.
+
 ## [1.1.0] - 2026-12-02
 
 ### Added

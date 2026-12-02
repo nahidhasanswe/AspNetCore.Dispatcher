@@ -54,6 +54,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="AspNetCore.Dispatcher.Tests" />
+    <InternalsVisibleTo Include="AspNetCore.Dispatcher.Generators.Tests" />
   </ItemGroup>
 
 </Project>

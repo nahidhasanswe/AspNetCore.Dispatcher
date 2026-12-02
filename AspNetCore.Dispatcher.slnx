@@ -2,9 +2,11 @@
   <Folder Name="/src/">
     <Project Path="src/AspNetCore.Dispatcher/AspNetCore.Dispatcher.csproj" />
     <Project Path="src/AspNetCore.Dispatcher.Http/AspNetCore.Dispatcher.Http.csproj" />
+    <Project Path="src/AspNetCore.Dispatcher.Generators/AspNetCore.Dispatcher.Generators.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/AspNetCore.Dispatcher.Tests/AspNetCore.Dispatcher.Tests.csproj" />
     <Project Path="tests/AspNetCore.Dispatcher.Http.Tests/AspNetCore.Dispatcher.Http.Tests.csproj" />
+    <Project Path="tests/AspNetCore.Dispatcher.Generators.Tests/AspNetCore.Dispatcher.Generators.Tests.csproj" />
   </Folder>
 </Solution>

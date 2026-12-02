@@ -38,6 +38,9 @@ jobs:
       - name: Pack Http
         run: dotnet pack src/AspNetCore.Dispatcher.Http/AspNetCore.Dispatcher.Http.csproj --configuration Release --no-build --output ./artifacts
 
+      - name: Pack Generators
+        run: dotnet pack src/AspNetCore.Dispatcher.Generators/AspNetCore.Dispatcher.Generators.csproj --configuration Release --no-build --output ./artifacts
+
       - name: Upload package
         uses: actions/upload-artifact@v4
         with:
