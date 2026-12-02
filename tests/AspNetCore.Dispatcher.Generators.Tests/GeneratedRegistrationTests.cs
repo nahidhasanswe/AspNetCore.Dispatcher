@@ -77,12 +77,15 @@ public class GeneratedRegistrationTests
 
     // --- handlers the generator must skip (each would break compilation of the generated code if included) ---
 
+    #pragma warning disable DISP002 // the generator is meant to skip these
     private record Secret : IRequest<string>;
 
     private class SecretHandler : IRequestHandler<Secret, string>
     {
         public Task<string> Handle(Secret request, CancellationToken cancellationToken) => Task.FromResult("secret");
     }
+
+#pragma warning restore DISP002
 
     public abstract class AbstractHandler : IRequestHandler<Greet, string>
     {
@@ -183,7 +186,12 @@ public class GeneratedRegistrationTests
 
         // The abstract handler must not shadow the real one, and nothing is registered for the private request.
         Assert.IsType<GreetHandler>(provider.GetRequiredService<IRequestHandler<Greet, string>>());
-        Assert.Empty(provider.GetServices<INotificationHandler<Wrapped<Counted>>>());
+
+        // OpenGenericHandler<T> handles Wrapped<T>, which does not map onto its interface, so it is not generated.
+        // (Other open generic handlers in this assembly do serve every notification, so look for this one by type.)
+        Assert.DoesNotContain(
+            provider.GetServices<INotificationHandler<Wrapped<Counted>>>(),
+            handler => handler.GetType().IsGenericType && handler.GetType().GetGenericTypeDefinition() == typeof(OpenGenericHandler<>));
         Assert.Null(provider.GetService<IRequestHandler<Secret, string>>());
     }
 

@@ -12,7 +12,9 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `AddDispatcherCore`: registers the dispatcher and built-in pipeline services without scanning any assembly.
 - `DispatcherGeneratedRegistry`, infrastructure that lets generated code pre-create the per-message wrappers.
 - New package `AspNet.Core.Dispatcher.Generators` (`1.0.0-preview.1`): a source generator that emits
-  `Add{Assembly}DispatcherHandlers()` for request, void request, notification and stream handlers.
+  `Add{Assembly}DispatcherHandlers()` for request, void request, notification and stream handlers, validators,
+  exception handlers and actions, pre/post processors, and open generic handlers that map onto their interface.
+  Diagnostics `DISP001` (duplicate handlers), `DISP002` (inaccessible handler) and `DISP003` (unsupported generic).
 
 ## [1.1.0] - 2026-12-02
 

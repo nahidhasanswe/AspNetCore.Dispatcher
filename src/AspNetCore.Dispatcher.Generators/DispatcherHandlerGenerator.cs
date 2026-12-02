@@ -10,15 +10,50 @@ using Microsoft.CodeAnalysis.Text;
 namespace AspNetCore.Dispatcher.Generators;
 
 /// <summary>
-/// Emits <c>Add{Assembly}DispatcherHandlers</c>, registering every handler declared in the compilation.
+/// Emits <c>Add{Assembly}DispatcherHandlers</c>, registering every handler, validator, exception handler,
+/// exception action and request processor declared in the compilation.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class DispatcherHandlerGenerator : IIncrementalGenerator
 {
-    private const string RequestHandler2 = "AspNetCore.Dispatcher.IRequestHandler`2";
-    private const string RequestHandler1 = "AspNetCore.Dispatcher.IRequestHandler`1";
-    private const string StreamHandler = "AspNetCore.Dispatcher.IStreamRequestHandler`2";
-    private const string NotificationHandler = "AspNetCore.Dispatcher.INotificationHandler`1";
+    private const string Category = "AspNetCore.Dispatcher";
+
+    internal static readonly DiagnosticDescriptor DuplicateHandler = new DiagnosticDescriptor(
+        "DISP001",
+        "More than one handler for a request",
+        "Multiple handlers handle '{0}': {1}. Only '{2}' is registered.",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor NotAccessible = new DiagnosticDescriptor(
+        "DISP002",
+        "Handler is not accessible to the generated registration",
+        "'{0}' is not accessible from the generated registration, so it is not registered. Make it public or internal, or register it yourself.",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor UnsupportedGeneric = new DiagnosticDescriptor(
+        "DISP003",
+        "Generic handler is not generated",
+        "'{0}' is a generic handler the generator cannot register. Register its assembly with AddDispatcher, or register it yourself.",
+        Category,
+        DiagnosticSeverity.Info,
+        isEnabledByDefault: true);
+
+    private static readonly ContractSpec[] Specs =
+    {
+        new ContractSpec("AspNetCore.Dispatcher.IRequestHandler`2", Kind.Request, unique: true, wrapper: true, openAllowed: false),
+        new ContractSpec("AspNetCore.Dispatcher.IRequestHandler`1", Kind.VoidRequest, unique: true, wrapper: true, openAllowed: false),
+        new ContractSpec("AspNetCore.Dispatcher.IStreamRequestHandler`2", Kind.Stream, unique: true, wrapper: true, openAllowed: false),
+        new ContractSpec("AspNetCore.Dispatcher.INotificationHandler`1", Kind.Notification, unique: false, wrapper: true, openAllowed: true),
+        new ContractSpec("AspNetCore.Dispatcher.Behaviors.IRequestValidator`1", Kind.Validator, unique: false, wrapper: false, openAllowed: true),
+        new ContractSpec("AspNetCore.Dispatcher.Pipeline.IRequestExceptionHandler`3", Kind.ExceptionHandler, unique: false, wrapper: false, openAllowed: true),
+        new ContractSpec("AspNetCore.Dispatcher.Pipeline.IRequestExceptionAction`2", Kind.ExceptionAction, unique: false, wrapper: false, openAllowed: true),
+        new ContractSpec("AspNetCore.Dispatcher.Pipeline.IRequestPreProcessor`1", Kind.PreProcessor, unique: false, wrapper: false, openAllowed: true),
+        new ContractSpec("AspNetCore.Dispatcher.Pipeline.IRequestPostProcessor`2", Kind.PostProcessor, unique: false, wrapper: false, openAllowed: true),
+    };
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
@@ -39,85 +74,204 @@ public sealed class DispatcherHandlerGenerator : IIncrementalGenerator
 
     private static HandlerModel? Analyze(GeneratorSyntaxContext context, System.Threading.CancellationToken cancellationToken)
     {
-        if (context.SemanticModel.GetDeclaredSymbol((ClassDeclarationSyntax)context.Node, cancellationToken) is not INamedTypeSymbol type)
+        var declaration = (ClassDeclarationSyntax)context.Node;
+
+        if (context.SemanticModel.GetDeclaredSymbol(declaration, cancellationToken) is not INamedTypeSymbol type)
         {
             return null;
         }
 
-        if (type.IsAbstract || type.IsStatic || IsGeneric(type))
+        if (type.IsAbstract || type.IsStatic)
         {
             return null;
         }
 
         var compilation = context.SemanticModel.Compilation;
 
-        var requestHandler2 = compilation.GetTypeByMetadataName(RequestHandler2);
-        var requestHandler1 = compilation.GetTypeByMetadataName(RequestHandler1);
-        var streamHandler = compilation.GetTypeByMetadataName(StreamHandler);
-        var notificationHandler = compilation.GetTypeByMetadataName(NotificationHandler);
-
-        // The compilation does not reference the dispatcher, so there is nothing to register.
-        if (requestHandler2 == null || requestHandler1 == null || streamHandler == null || notificationHandler == null)
+        // Without the dispatcher itself there is nothing to register. The newer contracts may be missing
+        // from an older dispatcher version, so each is looked up on its own.
+        if (compilation.GetTypeByMetadataName(Specs[0].MetadataName) == null)
         {
             return null;
         }
 
-        if (!IsAccessible(compilation, type))
-        {
-            return null;
-        }
-
-        var implementation = Display(type);
-        var code = new StringBuilder();
+        var matches = new List<(ContractSpec Spec, INamedTypeSymbol Contract)>();
 
         foreach (var contract in type.AllInterfaces)
         {
-            var definition = contract.OriginalDefinition;
-
-            if (!contract.TypeArguments.All(argument => IsAccessible(compilation, argument)))
+            foreach (var spec in Specs)
             {
-                continue;
-            }
+                var symbol = compilation.GetTypeByMetadataName(spec.MetadataName);
 
-            if (SymbolEqualityComparer.Default.Equals(definition, requestHandler2))
-            {
-                var request = Display(contract.TypeArguments[0]);
-                var response = Display(contract.TypeArguments[1]);
-
-                code.AppendLine($"            services.TryAdd(new ServiceDescriptor(typeof(global::AspNetCore.Dispatcher.IRequestHandler<{request}, {response}>), typeof({implementation}), lifetime));");
-                code.AppendLine($"            global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.AddRequest<{request}, {response}>();");
-            }
-            else if (SymbolEqualityComparer.Default.Equals(definition, requestHandler1))
-            {
-                var request = Display(contract.TypeArguments[0]);
-
-                code.AppendLine($"            services.TryAdd(new ServiceDescriptor(typeof(global::AspNetCore.Dispatcher.IRequestHandler<{request}>), typeof({implementation}), lifetime));");
-                code.AppendLine($"            services.TryAdd(new ServiceDescriptor(typeof(global::AspNetCore.Dispatcher.IRequestHandler<{request}, global::AspNetCore.Dispatcher.Unit>), typeof(global::AspNetCore.Dispatcher.Internal.VoidRequestHandlerAdapter<{request}>), lifetime));");
-                code.AppendLine($"            global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.AddRequest<{request}, global::AspNetCore.Dispatcher.Unit>();");
-            }
-            else if (SymbolEqualityComparer.Default.Equals(definition, streamHandler))
-            {
-                var request = Display(contract.TypeArguments[0]);
-                var response = Display(contract.TypeArguments[1]);
-
-                code.AppendLine($"            services.TryAdd(new ServiceDescriptor(typeof(global::AspNetCore.Dispatcher.IStreamRequestHandler<{request}, {response}>), typeof({implementation}), lifetime));");
-                code.AppendLine($"            global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.AddStream<{request}, {response}>();");
-            }
-            else if (SymbolEqualityComparer.Default.Equals(definition, notificationHandler))
-            {
-                var notification = Display(contract.TypeArguments[0]);
-
-                code.AppendLine($"            services.TryAddEnumerable(new ServiceDescriptor(typeof(global::AspNetCore.Dispatcher.INotificationHandler<{notification}>), typeof({implementation}), lifetime));");
-                code.AppendLine($"            global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.AddNotification<{notification}>();");
+                if (symbol != null && SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, symbol))
+                {
+                    matches.Add((spec, contract));
+                }
             }
         }
 
-        return code.Length == 0 ? null : new HandlerModel(implementation, code.ToString());
+        if (matches.Count == 0)
+        {
+            return null;
+        }
+
+        var implementation = type.ConstructedFrom.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var location = declaration.Identifier.GetLocation();
+        var model = new HandlerModel(implementation, location);
+
+        if (IsGeneric(type))
+        {
+            AnalyzeGeneric(compilation, type, matches, model);
+        }
+        else
+        {
+            AnalyzeClosed(compilation, type, implementation, matches, model);
+        }
+
+        return model;
+    }
+
+    private static void AnalyzeClosed(
+        Compilation compilation,
+        INamedTypeSymbol type,
+        string implementation,
+        List<(ContractSpec Spec, INamedTypeSymbol Contract)> matches,
+        HandlerModel model)
+    {
+        if (!IsAccessible(compilation, type))
+        {
+            model.Diagnostics.Add(new DiagnosticInfo(NotAccessible, implementation));
+            return;
+        }
+
+        var skipped = false;
+
+        foreach (var (spec, contract) in matches)
+        {
+            if (!contract.TypeArguments.All(argument => IsAccessible(compilation, argument)))
+            {
+                skipped = true;
+                continue;
+            }
+
+            var arguments = contract.TypeArguments.Select(Display).ToArray();
+            var service = Display(contract);
+            var code = new StringBuilder();
+
+            switch (spec.Kind)
+            {
+                case Kind.VoidRequest:
+                    code.AppendLine($"            services.TryAdd(new ServiceDescriptor(typeof({service}), typeof({implementation}), lifetime));");
+                    code.AppendLine($"            services.TryAdd(new ServiceDescriptor(typeof(global::AspNetCore.Dispatcher.IRequestHandler<{arguments[0]}, global::AspNetCore.Dispatcher.Unit>), typeof(global::AspNetCore.Dispatcher.Internal.VoidRequestHandlerAdapter<{arguments[0]}>), lifetime));");
+                    code.AppendLine($"            global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.AddRequest<{arguments[0]}, global::AspNetCore.Dispatcher.Unit>();");
+                    break;
+
+                case Kind.Request:
+                    code.AppendLine($"            services.TryAdd(new ServiceDescriptor(typeof({service}), typeof({implementation}), lifetime));");
+                    code.AppendLine($"            global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.AddRequest<{arguments[0]}, {arguments[1]}>();");
+                    break;
+
+                case Kind.Stream:
+                    code.AppendLine($"            services.TryAdd(new ServiceDescriptor(typeof({service}), typeof({implementation}), lifetime));");
+                    code.AppendLine($"            global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.AddStream<{arguments[0]}, {arguments[1]}>();");
+                    break;
+
+                case Kind.Notification:
+                    code.AppendLine($"            services.TryAddEnumerable(new ServiceDescriptor(typeof({service}), typeof({implementation}), lifetime));");
+                    code.AppendLine($"            global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.AddNotification<{arguments[0]}>();");
+                    break;
+
+                default:
+                    code.AppendLine($"            services.TryAddEnumerable(new ServiceDescriptor(typeof({service}), typeof({implementation}), lifetime));");
+                    break;
+            }
+
+            model.Registrations.Add(new Registration(spec.Unique ? service : null, code.ToString()));
+        }
+
+        if (skipped)
+        {
+            model.Diagnostics.Add(new DiagnosticInfo(NotAccessible, implementation));
+        }
+    }
+
+    /// <summary>
+    /// An open generic handler is registered as an open generic service only when its type parameters map
+    /// straight onto the interface (<c>Handler&lt;T&gt; : INotificationHandler&lt;T&gt;</c>), the same rule the
+    /// assembly scan applies. Anything else is left to <c>AddDispatcher</c>.
+    /// </summary>
+    private static void AnalyzeGeneric(
+        Compilation compilation,
+        INamedTypeSymbol type,
+        List<(ContractSpec Spec, INamedTypeSymbol Contract)> matches,
+        HandlerModel model)
+    {
+        var implementationDisplay = type.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);
+        var canRegister = !IsContainerGeneric(type) && compilation.IsSymbolAccessibleWithin(type, compilation.Assembly);
+        var unsupported = false;
+
+        foreach (var (spec, contract) in matches)
+        {
+            if (!canRegister || !spec.OpenAllowed || !MapsOntoItself(type, contract))
+            {
+                unsupported = true;
+                continue;
+            }
+
+            var service = contract.OriginalDefinition.ConstructUnboundGenericType().ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            var implementation = type.ConstructUnboundGenericType().ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+
+            var code = new StringBuilder();
+            code.AppendLine($"            services.TryAddEnumerable(new ServiceDescriptor(typeof({service}), typeof({implementation}), lifetime));");
+
+            model.Registrations.Add(new Registration(null, code.ToString()));
+        }
+
+        if (unsupported)
+        {
+            model.Diagnostics.Add(new DiagnosticInfo(UnsupportedGeneric, implementationDisplay));
+        }
+    }
+
+    private static bool MapsOntoItself(INamedTypeSymbol type, INamedTypeSymbol contract)
+    {
+        if (contract.TypeArguments.Length != type.TypeParameters.Length)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < type.TypeParameters.Length; i++)
+        {
+            if (!SymbolEqualityComparer.Default.Equals(contract.TypeArguments[i], type.TypeParameters[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static void Emit(SourceProductionContext context, ImmutableArray<HandlerModel> handlers, string assemblyName)
     {
         var identifier = ToIdentifier(assemblyName);
+
+        // A partial class is analysed once per declaration; keep one model per implementation, ordered
+        // so the output is stable between builds.
+        var models = handlers
+            .GroupBy(static h => h.Implementation)
+            .Select(static g => g.First())
+            .OrderBy(static h => h.Implementation, StringComparer.Ordinal)
+            .ToList();
+
+        foreach (var model in models)
+        {
+            foreach (var diagnostic in model.Diagnostics)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(diagnostic.Descriptor, model.CreateLocation(), diagnostic.Argument));
+            }
+        }
+
+        ReportDuplicates(context, models);
 
         var builder = new StringBuilder();
         builder.AppendLine("// <auto-generated/>");
@@ -129,14 +283,16 @@ public sealed class DispatcherHandlerGenerator : IIncrementalGenerator
         builder.AppendLine($"    /// <summary>Registers the dispatcher handlers declared in assembly <c>{assemblyName}</c>.</summary>");
         builder.AppendLine($"    public static class {identifier}DispatcherRegistration");
         builder.AppendLine("    {");
-        builder.AppendLine($"        /// <summary>Registers every request, notification and stream handler of <c>{assemblyName}</c> without scanning.</summary>");
+        builder.AppendLine($"        /// <summary>Registers every handler, validator, exception handler, exception action and request processor of <c>{assemblyName}</c> without scanning.</summary>");
         builder.AppendLine($"        public static IServiceCollection Add{identifier}DispatcherHandlers(this IServiceCollection services, ServiceLifetime lifetime = ServiceLifetime.Transient)");
         builder.AppendLine("        {");
 
-        // Distinct by implementation, then ordered, so the output is stable between builds.
-        foreach (var handler in handlers.GroupBy(static h => h.Implementation).Select(static g => g.First()).OrderBy(static h => h.Implementation, StringComparer.Ordinal))
+        foreach (var model in models)
         {
-            builder.Append(handler.Code);
+            foreach (var registration in model.Registrations)
+            {
+                builder.Append(registration.Code);
+            }
         }
 
         builder.AppendLine("            return services;");
@@ -147,9 +303,59 @@ public sealed class DispatcherHandlerGenerator : IIncrementalGenerator
         context.AddSource("DispatcherHandlers.g.cs", SourceText.From(builder.ToString(), Encoding.UTF8));
     }
 
+    /// <summary>
+    /// One request has one handler. When several are declared the first (by name) wins, because the
+    /// registration uses TryAdd, so tell the author which ones are being ignored.
+    /// </summary>
+    private static void ReportDuplicates(SourceProductionContext context, List<HandlerModel> models)
+    {
+        var byService = new Dictionary<string, List<HandlerModel>>();
+
+        foreach (var model in models)
+        {
+            foreach (var service in model.Registrations.Where(static r => r.UniqueKey != null).Select(static r => r.UniqueKey!).Distinct())
+            {
+                if (!byService.TryGetValue(service, out var list))
+                {
+                    byService[service] = list = new List<HandlerModel>();
+                }
+
+                list.Add(model);
+            }
+        }
+
+        foreach (var pair in byService.OrderBy(static p => p.Key, StringComparer.Ordinal))
+        {
+            if (pair.Value.Count < 2)
+            {
+                continue;
+            }
+
+            var names = string.Join(", ", pair.Value.Select(static m => m.Implementation));
+
+            foreach (var ignored in pair.Value.Skip(1))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(DuplicateHandler, ignored.CreateLocation(), pair.Key, names, pair.Value[0].Implementation));
+            }
+        }
+    }
+
     private static bool IsGeneric(INamedTypeSymbol type)
     {
         for (INamedTypeSymbol? current = type; current != null; current = current.ContainingType)
+        {
+            if (current.IsGenericType)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsContainerGeneric(INamedTypeSymbol type)
+    {
+        for (var current = type.ContainingType; current != null; current = current.ContainingType)
         {
             if (current.IsGenericType)
             {
@@ -201,22 +407,97 @@ public sealed class DispatcherHandlerGenerator : IIncrementalGenerator
         return builder.ToString();
     }
 
+    private enum Kind
+    {
+        Request,
+        VoidRequest,
+        Stream,
+        Notification,
+        Validator,
+        ExceptionHandler,
+        ExceptionAction,
+        PreProcessor,
+        PostProcessor,
+    }
+
+    private sealed class ContractSpec
+    {
+        public ContractSpec(string metadataName, Kind kind, bool unique, bool wrapper, bool openAllowed)
+        {
+            MetadataName = metadataName;
+            Kind = kind;
+            Unique = unique;
+            Wrapper = wrapper;
+            OpenAllowed = openAllowed;
+        }
+
+        public string MetadataName { get; }
+
+        public Kind Kind { get; }
+
+        /// <summary>One implementation per service type (request handlers) rather than many.</summary>
+        public bool Unique { get; }
+
+        public bool Wrapper { get; }
+
+        /// <summary>May be registered as an open generic service.</summary>
+        public bool OpenAllowed { get; }
+    }
+
+    private sealed class Registration
+    {
+        public Registration(string? uniqueKey, string code)
+        {
+            UniqueKey = uniqueKey;
+            Code = code;
+        }
+
+        /// <summary>The service type when only one handler may exist for it, otherwise null.</summary>
+        public string? UniqueKey { get; }
+
+        public string Code { get; }
+    }
+
+    private sealed class DiagnosticInfo
+    {
+        public DiagnosticInfo(DiagnosticDescriptor descriptor, string argument)
+        {
+            Descriptor = descriptor;
+            Argument = argument;
+        }
+
+        public DiagnosticDescriptor Descriptor { get; }
+
+        public string Argument { get; }
+    }
+
     private sealed class HandlerModel : IEquatable<HandlerModel>
     {
-        public HandlerModel(string implementation, string code)
+        public HandlerModel(string implementation, Location location)
         {
             Implementation = implementation;
-            Code = code;
+            Location = location;
         }
 
         public string Implementation { get; }
 
-        public string Code { get; }
+        // A location tied to the syntax tree, so `#pragma warning disable DISP002` and
+        // .editorconfig severities apply to the diagnostics reported against it.
+        public Location Location { get; }
 
-        public bool Equals(HandlerModel? other) => other != null && Implementation == other.Implementation && Code == other.Code;
+        public List<Registration> Registrations { get; } = new List<Registration>();
+
+        public List<DiagnosticInfo> Diagnostics { get; } = new List<DiagnosticInfo>();
+
+        public Location CreateLocation() => Location;
+
+        private string Signature
+            => Implementation + "|" + string.Concat(Registrations.Select(static r => r.Code)) + "|" + string.Join(",", Diagnostics.Select(static d => d.Descriptor.Id)) + "|" + Location.SourceSpan;
+
+        public bool Equals(HandlerModel? other) => other != null && Signature == other.Signature;
 
         public override bool Equals(object? obj) => Equals(obj as HandlerModel);
 
-        public override int GetHashCode() => (Implementation, Code).GetHashCode();
+        public override int GetHashCode() => Signature.GetHashCode();
     }
 }

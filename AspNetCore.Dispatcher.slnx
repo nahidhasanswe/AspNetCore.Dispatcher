@@ -8,5 +8,6 @@
     <Project Path="tests/AspNetCore.Dispatcher.Tests/AspNetCore.Dispatcher.Tests.csproj" />
     <Project Path="tests/AspNetCore.Dispatcher.Http.Tests/AspNetCore.Dispatcher.Http.Tests.csproj" />
     <Project Path="tests/AspNetCore.Dispatcher.Generators.Tests/AspNetCore.Dispatcher.Generators.Tests.csproj" />
+    <Project Path="tests/AspNetCore.Dispatcher.Generators.DriverTests/AspNetCore.Dispatcher.Generators.DriverTests.csproj" />
   </Folder>
 </Solution>
