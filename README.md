@@ -21,7 +21,13 @@ If you know MediatR, you already know this library — the API surface is the sa
 ## Install
 
 ```shell
-dotnet add package AspNet.Core.Dispatcher --prerelease
+dotnet add package AspNet.Core.Dispatcher
+```
+
+Optional minimal API helpers (currently a preview release):
+
+```shell
+dotnet add package AspNet.Core.Dispatcher.Http --prerelease
 ```
 
 ## Quick start
@@ -82,36 +88,81 @@ That is the whole loop. Everything else below is optional.
 | Recover from an exception | `IRequestExceptionHandler<TRequest, TResponse, TException>` | automatic |
 | Observe an exception | `IRequestExceptionAction<TRequest, TException>` | automatic |
 | Control notification fan-out | `INotificationPublisher` | configured |
+| Validate requests | `IRequestValidator<TRequest>` + `AddValidationBehavior()` | automatic |
+| Expected failures without exceptions | `Result`, `Result<T>`, `Error` | returned by handlers |
+| Log and trace requests | `AddLoggingBehavior()`, `AddTracingBehavior()` | automatic |
+| Map requests to endpoints | `MapGetRequest`, `MapPostRequest`, ... (`AspNet.Core.Dispatcher.Http`) | minimal API |
 
 Synchronous base classes (`RequestHandler<,>`, `RequestHandler<>`, `NotificationHandler<>`) are
 there when a handler has no real async work, and `Unit` is the stand-in response type for void
 requests.
 
-## A behavior, end to end
+## Built-in behaviors, results and endpoints
 
-Behaviors are where logging, validation, transactions, caching and retries live. They nest in
-registration order — the first registered is the outermost:
+Opt in to what you need. Behaviors registered first are the outermost:
 
 ```csharp
-public class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+services.AddDispatcher(cfg =>
+{
+    cfg.RegisterServicesFromAssemblyContaining<Program>();
+    cfg.AddTracingBehavior();     // an Activity per request; source "AspNetCore.Dispatcher"
+    cfg.AddLoggingBehavior();     // start, elapsed time, failed results, exceptions
+    cfg.AddValidationBehavior();  // runs every IRequestValidator<TRequest>
+    cfg.NotificationPublisher = new ContinueOnExceptionPublisher();
+});
+```
+
+Validators are found by assembly scanning. When a request returns a `Result`, a validation failure comes
+back as a failed result instead of an exception:
+
+```csharp
+public record CreateOrder(int Quantity) : IRequest<Result<OrderDto>>;
+
+public class CreateOrderValidator : IRequestValidator<CreateOrder>
+{
+    public Task<IReadOnlyList<ValidationFailure>> Validate(CreateOrder request, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<ValidationFailure>>(
+            request.Quantity > 0 ? new ValidationFailure[0] : new[] { new ValidationFailure("Quantity", "Must be positive") });
+}
+
+// in a handler
+return order is null ? Error.NotFound("order.missing", "No such order") : Result.Success(dto);
+```
+
+Notification publishers: `ForeachAwaitPublisher` (default), `TaskWhenAllPublisher`,
+`ContinueOnExceptionPublisher`, `ParallelPublisher` and `StopOnFirstExceptionPublisher`.
+
+With `AspNet.Core.Dispatcher.Http`, a request type maps straight to an endpoint, and a `Result` becomes a
+ProblemDetails response (400, 401, 403, 404, 409):
+
+```csharp
+app.MapGetRequest<GetOrder, Result<OrderDto>>("/orders/{id}");
+app.MapPostRequest<CreateOrder, Result<OrderDto>>("/orders");
+app.MapDeleteRequest<CancelOrder>("/orders/{id}");   // void request: 204
+```
+
+Details: [Built-in features](https://github.com/nahidhasanswe/AspNetCore.Dispatcher/blob/main/docs/built-in-features.md).
+
+## Writing your own behavior
+
+Behaviors are where transactions, caching and retries live. They nest in registration order:
+
+```csharp
+public class TimingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
     where TRequest : notnull
 {
-    private readonly ILogger<LoggingBehavior<TRequest, TResponse>> _logger;
-
-    public LoggingBehavior(ILogger<LoggingBehavior<TRequest, TResponse>> logger) => _logger = logger;
-
     public async Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
     {
-        _logger.LogInformation("Handling {Request}", typeof(TRequest).Name);
+        var stopwatch = Stopwatch.StartNew();
         var response = await next(cancellationToken);
-        _logger.LogInformation("Handled {Request}", typeof(TRequest).Name);
+        Console.WriteLine($"{typeof(TRequest).Name}: {stopwatch.ElapsedMilliseconds}ms");
         return response;
     }
 }
 ```
 
 ```csharp
-cfg.AddOpenBehavior(typeof(LoggingBehavior<,>));
+cfg.AddOpenBehavior(typeof(TimingBehavior<,>));
 ```
 
 ## Documentation
@@ -143,8 +194,8 @@ cfg.AddOpenBehavior(typeof(LoggingBehavior<,>));
 
 ## Versioning
 
-[Semantic Versioning](https://semver.org). Prerelease versions (`1.0.0-preview.*`) may change the
-public API; once `1.0.0` ships, breaking changes wait for a major bump. See
+[Semantic Versioning](https://semver.org). Breaking changes to `AspNet.Core.Dispatcher` wait for a major
+version. `AspNet.Core.Dispatcher.Http` is still a preview (`1.0.0-preview.*`) and may change. See
 [CHANGELOG.md](https://github.com/nahidhasanswe/AspNetCore.Dispatcher/blob/main/CHANGELOG.md).
 
 ## Contributing
