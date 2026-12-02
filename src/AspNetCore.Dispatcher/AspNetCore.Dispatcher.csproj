@@ -9,7 +9,7 @@
 
   <PropertyGroup Label="Package identity">
     <PackageId>AspNet.Core.Dispatcher</PackageId>
-    <VersionPrefix>1.0.0</VersionPrefix>
+    <VersionPrefix>1.0.1</VersionPrefix>
     <Title>AspNet.Core.Dispatcher</Title>
     <Authors>Nahid</Authors>
     <Company>Nahid</Company>
@@ -19,7 +19,7 @@
   <PropertyGroup Label="Package description">
     <Description>In-process messaging for .NET: send a request to a single handler, publish a notification to many, stream results with IAsyncEnumerable, and wrap it all in a pipeline of behaviors, pre/post processors and exception handlers. A complete, MediatR-compatible API surface under the AspNetCore.Dispatcher namespace, with assembly scanning for Microsoft.Extensions.DependencyInjection.</Description>
     <PackageTags>mediator;dispatcher;cqrs;mediatr;request;response;notification;pipeline;messaging;aspnetcore</PackageTags>
-    <PackageReleaseNotes>First stable release. Adds validation, logging and tracing behaviors, Result and Result&lt;T&gt;, three more notification publishers, and a fix for sending requests through covariant response types. Full release notes: https://github.com/nahidhasanswe/AspNetCore.Dispatcher/blob/main/CHANGELOG.md</PackageReleaseNotes>
+    <PackageReleaseNotes>Documentation only: the package README now covers validation, Result, logging, tracing, the new publishers and the Http package. Full release notes: https://github.com/nahidhasanswe/AspNetCore.Dispatcher/blob/main/CHANGELOG.md</PackageReleaseNotes>
   </PropertyGroup>
 
   <PropertyGroup Label="Package links and license">

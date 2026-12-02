@@ -7,6 +7,13 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-02
+
+### Changed
+
+- Documentation only: the package README now covers validation, `Result`, logging, tracing, the new
+  notification publishers and the Http package. No code changes.
+
 ## [1.0.0] - 2026-12-02
 
 First stable release of `AspNet.Core.Dispatcher`.
@@ -108,6 +115,7 @@ response to feedback before `1.0.0`.
 - Trimming and Native AOT are not supported; see
   [docs/architecture.md](docs/architecture.md#trimming-and-native-aot).
 
-[Unreleased]: https://github.com/nahidhasanswe/AspNetCore.Dispatcher/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/nahidhasanswe/AspNetCore.Dispatcher/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/nahidhasanswe/AspNetCore.Dispatcher/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/nahidhasanswe/AspNetCore.Dispatcher/compare/v1.0.0-preview.1...v1.0.0
 [1.0.0-preview.1]: https://github.com/nahidhasanswe/AspNetCore.Dispatcher/releases/tag/v1.0.0-preview.1
