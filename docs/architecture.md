@@ -203,12 +203,8 @@ ways around that.
 
 ## Trimming and Native AOT
 
-**Not supported.** Pipelines are constructed with `MakeGenericType` and `Activator.CreateInstance`
-over types discovered by assembly scanning, none of which a trimmer or the AOT compiler can see.
-Expect `MissingMethodException` or missing-handler failures in a trimmed or AOT-published app.
-
-If you need AOT, call your handlers directly or generate the dispatch at compile time with a source
-generator.
+Assembly scanning is not trim or AOT safe. Registration with the source generator is: see
+[Native AOT](native-aot.md).
 
 ## Thread safety
 

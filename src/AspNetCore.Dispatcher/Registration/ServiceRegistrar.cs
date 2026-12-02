@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -14,8 +15,17 @@ namespace AspNetCore.Dispatcher.Registration;
 /// <summary>
 /// Scans assemblies and registers handlers, processors, behaviors and the dispatcher itself.
 /// </summary>
+[UnconditionalSuppressMessage("Trimming", "IL2026", Justification = JustificationText)]
+[UnconditionalSuppressMessage("Trimming", "IL2055", Justification = JustificationText)]
+[UnconditionalSuppressMessage("Trimming", "IL2067", Justification = JustificationText)]
+[UnconditionalSuppressMessage("Trimming", "IL2070", Justification = JustificationText)]
+[UnconditionalSuppressMessage("Trimming", "IL2072", Justification = JustificationText)]
+[UnconditionalSuppressMessage("Trimming", "IL2075", Justification = JustificationText)]
+[UnconditionalSuppressMessage("AOT", "IL3050", Justification = JustificationText)]
 internal static class ServiceRegistrar
 {
+    private const string JustificationText = "Assembly scanning is reached only through the AddDispatcher overloads, which are marked RequiresUnreferencedCode and RequiresDynamicCode. Trimmed and Native AOT apps use AddDispatcherCore with the source generator instead.";
+
     public static void AddDispatcherClassesWithTimeout(IServiceCollection services, DispatcherServiceConfiguration configuration)
     {
         var timeout = configuration.RegistrationTimeout <= 0 ? Timeout.Infinite : configuration.RegistrationTimeout;
@@ -63,53 +73,6 @@ internal static class ServiceRegistrar
             // registered as open generics, and closing those again would invoke them twice per publish.
             // Only the wrapped shapes the container cannot close are handled here.
             CloseGenericHandlers(services, typeof(INotificationHandler<>), true, assembliesToScan, configuration, registrationCount, cancellationToken);
-        }
-    }
-
-    public static void AddRequiredServices(IServiceCollection services, DispatcherServiceConfiguration configuration)
-    {
-        services.TryAdd(new ServiceDescriptor(typeof(IDispatcher), configuration.DispatcherImplementationType, configuration.Lifetime));
-        services.TryAdd(new ServiceDescriptor(typeof(ISender), static sp => sp.GetRequiredService<IDispatcher>(), configuration.Lifetime));
-        services.TryAdd(new ServiceDescriptor(typeof(IPublisher), static sp => sp.GetRequiredService<IDispatcher>(), configuration.Lifetime));
-
-        var notificationPublisherDescriptor = configuration.NotificationPublisherType != null
-            ? new ServiceDescriptor(typeof(INotificationPublisher), configuration.NotificationPublisherType, configuration.Lifetime)
-            : new ServiceDescriptor(typeof(INotificationPublisher), configuration.NotificationPublisher);
-
-        services.TryAdd(notificationPublisherDescriptor);
-
-        // Order matters: the first registered behavior is the outermost one in the pipeline.
-        services.TryAddEnumerable(new ServiceDescriptor(typeof(IPipelineBehavior<,>), typeof(RequestExceptionActionProcessorBehavior<,>), ServiceLifetime.Transient));
-        services.TryAddEnumerable(new ServiceDescriptor(typeof(IPipelineBehavior<,>), typeof(RequestExceptionProcessorBehavior<,>), ServiceLifetime.Transient));
-
-        if (configuration.RequestPreProcessorsToRegister.Count > 0 || configuration.AutoRegisterRequestProcessors)
-        {
-            services.TryAddEnumerable(new ServiceDescriptor(typeof(IPipelineBehavior<,>), typeof(RequestPreProcessorBehavior<,>), ServiceLifetime.Transient));
-        }
-
-        if (configuration.RequestPostProcessorsToRegister.Count > 0 || configuration.AutoRegisterRequestProcessors)
-        {
-            services.TryAddEnumerable(new ServiceDescriptor(typeof(IPipelineBehavior<,>), typeof(RequestPostProcessorBehavior<,>), ServiceLifetime.Transient));
-        }
-
-        foreach (var descriptor in configuration.BehaviorsToRegister)
-        {
-            services.TryAddEnumerable(descriptor);
-        }
-
-        foreach (var descriptor in configuration.StreamBehaviorsToRegister)
-        {
-            services.TryAddEnumerable(descriptor);
-        }
-
-        foreach (var descriptor in configuration.RequestPreProcessorsToRegister)
-        {
-            services.TryAddEnumerable(descriptor);
-        }
-
-        foreach (var descriptor in configuration.RequestPostProcessorsToRegister)
-        {
-            services.TryAddEnumerable(descriptor);
         }
     }
 

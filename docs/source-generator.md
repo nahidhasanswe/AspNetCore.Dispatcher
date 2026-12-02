@@ -91,3 +91,5 @@ removes. An app that sends a handful of messages at startup sees the registratio
 
 The reflection path is still the default and still works. The wrappers pre-built by the generated code are
 stored in a shared cache, so a message that was not generated falls back to reflection.
+
+See [Native AOT](native-aot.md): the generated registration also closes the pipeline behaviors per request and records exception handlers, which is what makes it AOT safe.

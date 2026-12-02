@@ -1,4 +1,5 @@
 using AspNetCore.Dispatcher.Behaviors;
+using AspNetCore.Dispatcher.Registration;
 
 namespace AspNetCore.Dispatcher;
 
@@ -10,13 +11,13 @@ public static class DispatcherBehaviorExtensions
 {
     /// <summary>Adds <see cref="LoggingBehavior{TRequest, TResponse}"/> to every request.</summary>
     public static DispatcherServiceConfiguration AddLoggingBehavior(this DispatcherServiceConfiguration configuration)
-        => configuration.AddOpenBehavior(typeof(LoggingBehavior<,>));
+        => configuration.AddOpenBehavior(typeof(LoggingBehavior<,>), new LoggingBehaviorCloser());
 
     /// <summary>Adds <see cref="ValidationBehavior{TRequest, TResponse}"/> to every request.</summary>
     public static DispatcherServiceConfiguration AddValidationBehavior(this DispatcherServiceConfiguration configuration)
-        => configuration.AddOpenBehavior(typeof(ValidationBehavior<,>));
+        => configuration.AddOpenBehavior(typeof(ValidationBehavior<,>), new ValidationBehaviorCloser());
 
     /// <summary>Adds <see cref="TracingBehavior{TRequest, TResponse}"/> to every request.</summary>
     public static DispatcherServiceConfiguration AddTracingBehavior(this DispatcherServiceConfiguration configuration)
-        => configuration.AddOpenBehavior(typeof(TracingBehavior<,>));
+        => configuration.AddOpenBehavior(typeof(TracingBehavior<,>), new TracingBehaviorCloser());
 }

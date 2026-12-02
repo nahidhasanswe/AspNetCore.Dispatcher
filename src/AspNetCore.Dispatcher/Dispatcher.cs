@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -166,13 +167,7 @@ public class Dispatcher : IDispatcher
 
     private Task PublishNotification(INotification notification, CancellationToken cancellationToken)
     {
-        var handler = NotificationHandlers.GetOrAdd(notification.GetType(), static notificationType =>
-        {
-            var wrapper = Activator.CreateInstance(typeof(NotificationHandlerWrapperImpl<>).MakeGenericType(notificationType))
-                          ?? throw new InvalidOperationException($"Could not create wrapper for type {notificationType}");
-
-            return (NotificationHandlerWrapper)wrapper;
-        });
+        var handler = NotificationHandlers.GetOrAdd(notification.GetType(), static notificationType => CreateNotificationHandler(notificationType));
 
         var activity = DispatcherDiagnostics.ActivitySource.StartActivity("dispatcher.publish");
 
@@ -216,13 +211,47 @@ public class Dispatcher : IDispatcher
         }
     }
 
+    private const string ReflectionFallback = "Reached only when the message was not pre-registered by the source generator. Under Native AOT RequireDynamicCode throws first; on the JIT the types are not trimmed.";
+
+    /// <summary>
+    /// Under Native AOT there is no runtime code generation, so a wrapper that the source generator did not
+    /// pre-create cannot be built. Say so, instead of failing deep inside the runtime.
+    /// </summary>
+    private static void RequireDynamicCode(Type messageType)
+    {
+#if NET
+        if (!System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
+        {
+            throw new InvalidOperationException(
+                $"'{messageType}' has no pre-generated handler wrapper, and Native AOT cannot create one at runtime. " +
+                "Register handlers with AspNet.Core.Dispatcher.Generators (AddDispatcherCore plus the generated Add<Assembly>DispatcherHandlers) " +
+                "and make sure the assembly that declares this message and its handler is processed by the generator.");
+        }
+#endif
+    }
+
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = ReflectionFallback)]
+    private static NotificationHandlerWrapper CreateNotificationHandler(Type notificationType)
+    {
+        RequireDynamicCode(notificationType);
+
+        var wrapper = Activator.CreateInstance(typeof(NotificationHandlerWrapperImpl<>).MakeGenericType(notificationType))
+                      ?? throw new InvalidOperationException($"Could not create wrapper for type {notificationType}");
+
+        return (NotificationHandlerWrapper)wrapper;
+    }
+
     /// <summary>
     /// Builds the wrapper for a request type. The response type is the one the request declares:
     /// <paramref name="preferredResponse"/> when the request implements exactly that
     /// <see cref="IRequest{TResponse}"/>, otherwise the first one it implements.
     /// </summary>
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = ReflectionFallback)]
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = ReflectionFallback)]
     private static RequestHandlerBase CreateRequestHandler(Type requestType, Type? preferredResponse)
     {
+        RequireDynamicCode(requestType);
+
         var responseType = FindResponseType(requestType, typeof(IRequest<>), preferredResponse)
                            ?? throw new ArgumentException($"{requestType.Name} does not implement {nameof(IRequest)}", "request");
 
@@ -232,8 +261,12 @@ public class Dispatcher : IDispatcher
         return (RequestHandlerBase)wrapper;
     }
 
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = ReflectionFallback)]
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = ReflectionFallback)]
     private static StreamRequestHandlerBase CreateStreamHandler(Type requestType, Type? preferredResponse)
     {
+        RequireDynamicCode(requestType);
+
         var responseType = FindResponseType(requestType, typeof(IStreamRequest<>), preferredResponse)
                            ?? throw new ArgumentException($"{requestType.Name} does not implement IStreamRequest<TResponse>", "request");
 
@@ -243,6 +276,7 @@ public class Dispatcher : IDispatcher
         return (StreamRequestHandlerBase)wrapper;
     }
 
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = ReflectionFallback)]
     private static Type? FindResponseType(Type requestType, Type openInterface, Type? preferredResponse)
     {
         Type? first = null;

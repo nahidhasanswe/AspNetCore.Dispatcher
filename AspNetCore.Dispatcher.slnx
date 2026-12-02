@@ -10,4 +10,7 @@
     <Project Path="tests/AspNetCore.Dispatcher.Generators.Tests/AspNetCore.Dispatcher.Generators.Tests.csproj" />
     <Project Path="tests/AspNetCore.Dispatcher.Generators.DriverTests/AspNetCore.Dispatcher.Generators.DriverTests.csproj" />
   </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/AotSample/AotSample.csproj" />
+  </Folder>
 </Solution>

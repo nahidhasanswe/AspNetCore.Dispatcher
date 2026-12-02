@@ -16,6 +16,22 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   exception handlers and actions, pre/post processors, and open generic handlers that map onto their interface.
   Diagnostics `DISP001` (duplicate handlers), `DISP002` (inaccessible handler) and `DISP003` (unsupported generic).
 
+### Native AOT and trimming
+
+- `AspNet.Core.Dispatcher` is annotated for trimming and Native AOT on net8.0 and later. Registration with
+  `AddDispatcherCore` plus the generated `Add{Assembly}DispatcherHandlers` publishes and runs under `PublishAot`;
+  see `samples/AotSample` and `docs/native-aot.md`.
+- `AddDispatcherCore` no longer registers open generic behaviors. The generated registration closes the pipeline
+  for each request at compile time, in the same order as `AddDispatcher`. This is what lets value-type responses
+  and void requests work under AOT.
+- `IBehaviorCloser` and `AddOpenBehavior(type, closer)`: lets a custom open generic behavior be closed per request
+  under AOT. Without a closer it still works on the JIT.
+- Exception handlers and actions are matched through a generated catalog under AOT, and by the reflection resolver
+  on the JIT, with the same ordering.
+- `DISP004`: an open generic exception handler or action will not run under Native AOT.
+- `AddDispatcher*` (scanning) is marked `RequiresUnreferencedCode` and `RequiresDynamicCode`.
+- `Result<T>.Failure` no longer uses reflection.
+
 ## [1.1.0] - 2026-12-02
 
 ### Added

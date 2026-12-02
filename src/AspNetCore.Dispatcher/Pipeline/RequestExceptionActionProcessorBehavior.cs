@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
@@ -37,23 +39,36 @@ public class RequestExceptionActionProcessorBehavior<TRequest, TResponse> : IPip
         }
         catch (Exception exception)
         {
-            var actions = ExceptionHandlerResolver.Resolve(
-                _serviceProvider,
-                typeof(IRequestExceptionAction<,>),
-                exceptionType => typeof(IRequestExceptionAction<,>).MakeGenericType(typeof(TRequest), exceptionType),
-                nameof(IRequestExceptionAction<TRequest, Exception>.Execute),
-                exception,
-                request,
-                MethodCache);
-
-            foreach (var action in actions)
+            if (ExceptionResolution.UseCatalog)
             {
-                await Invoke(action, request, exception, cancellationToken).ConfigureAwait(false);
+                foreach (var call in ExceptionActionCatalog<TRequest>.Resolve(_serviceProvider, exception, request))
+                {
+                    await call(request, exception, cancellationToken).ConfigureAwait(false);
+                }
+            }
+            else
+            {
+                foreach (var action in ResolveByReflection(request, exception))
+                {
+                    await Invoke(action, request, exception, cancellationToken).ConfigureAwait(false);
+                }
             }
 
             throw;
         }
     }
+
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Reached only when ExceptionResolution.UseCatalog is false, that is, when dynamic code is supported.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Reached only on the JIT, where action types are not trimmed.")]
+    private IReadOnlyList<ResolvedExceptionHandler> ResolveByReflection(TRequest request, Exception exception)
+        => ExceptionHandlerResolver.Resolve(
+            _serviceProvider,
+            typeof(IRequestExceptionAction<,>),
+            exceptionType => typeof(IRequestExceptionAction<,>).MakeGenericType(typeof(TRequest), exceptionType),
+            nameof(IRequestExceptionAction<TRequest, Exception>.Execute),
+            exception,
+            request,
+            MethodCache);
 
     private static async Task Invoke(ResolvedExceptionHandler action, TRequest request, Exception exception, CancellationToken cancellationToken)
     {

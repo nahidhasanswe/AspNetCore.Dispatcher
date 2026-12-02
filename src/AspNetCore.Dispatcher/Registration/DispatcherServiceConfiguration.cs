@@ -1,4 +1,6 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
+using AspNetCore.Dispatcher.Internal;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -18,6 +20,7 @@ public class DispatcherServiceConfiguration
     /// Implementation type registered for <see cref="IDispatcher"/>, <see cref="ISender"/> and
     /// <see cref="IPublisher"/>. Defaults to <see cref="Dispatcher"/>.
     /// </summary>
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
     public Type DispatcherImplementationType { get; set; } = typeof(Dispatcher);
 
     /// <summary>
@@ -30,6 +33,7 @@ public class DispatcherServiceConfiguration
     /// Notification publishing strategy type, resolved from the container so it can take
     /// dependencies. Takes precedence over <see cref="NotificationPublisher"/>.
     /// </summary>
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
     public Type? NotificationPublisherType { get; set; }
 
     /// <summary>
@@ -137,31 +141,54 @@ public class DispatcherServiceConfiguration
     /// <summary>
     /// Registers an open generic pipeline behavior, applied to every request.
     /// </summary>
-    public DispatcherServiceConfiguration AddOpenBehavior(Type openBehaviorType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+    public DispatcherServiceConfiguration AddOpenBehavior([DynamicallyAccessedMembers(Members.Handler)] Type openBehaviorType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
         => AddOpenType(openBehaviorType, typeof(IPipelineBehavior<,>), BehaviorsToRegister, serviceLifetime);
+
+    /// <summary>
+    /// Registers an open generic pipeline behavior together with an <see cref="IBehaviorCloser"/>. Assembly scanning
+    /// (<c>AddDispatcher</c>) uses the open registration; the generated registration (<c>AddDispatcherCore</c>) uses
+    /// the closer, which is what Native AOT needs when a response is a value type.
+    /// </summary>
+    public DispatcherServiceConfiguration AddOpenBehavior([DynamicallyAccessedMembers(Members.Handler)] Type openBehaviorType, IBehaviorCloser closer, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+    {
+        if (closer == null)
+        {
+            throw new ArgumentNullException(nameof(closer));
+        }
+
+        AddOpenBehavior(openBehaviorType, serviceLifetime);
+        _behaviorClosers[BehaviorsToRegister[BehaviorsToRegister.Count - 1]] = closer;
+
+        return this;
+    }
+
+    internal bool TryGetBehaviorCloser(ServiceDescriptor descriptor, out IBehaviorCloser? closer)
+        => _behaviorClosers.TryGetValue(descriptor, out closer);
+
+    private readonly Dictionary<ServiceDescriptor, IBehaviorCloser> _behaviorClosers = new Dictionary<ServiceDescriptor, IBehaviorCloser>();
 
     /// <summary>
     /// Registers a closed pipeline behavior for the interfaces it implements.
     /// </summary>
-    public DispatcherServiceConfiguration AddBehavior<TImplementationType>(ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+    public DispatcherServiceConfiguration AddBehavior<[DynamicallyAccessedMembers(Members.Handler)] TImplementationType>(ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
         => AddBehavior(typeof(TImplementationType), serviceLifetime);
 
     /// <summary>
     /// Registers a closed pipeline behavior for a specific service type.
     /// </summary>
-    public DispatcherServiceConfiguration AddBehavior<TServiceType, TImplementationType>(ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+    public DispatcherServiceConfiguration AddBehavior<TServiceType, [DynamicallyAccessedMembers(Members.Handler)] TImplementationType>(ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
         => AddBehavior(typeof(TServiceType), typeof(TImplementationType), serviceLifetime);
 
     /// <summary>
     /// Registers a closed pipeline behavior for the interfaces it implements.
     /// </summary>
-    public DispatcherServiceConfiguration AddBehavior(Type implementationType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+    public DispatcherServiceConfiguration AddBehavior([DynamicallyAccessedMembers(Members.Handler)] Type implementationType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
         => AddClosedType(implementationType, typeof(IPipelineBehavior<,>), BehaviorsToRegister, serviceLifetime);
 
     /// <summary>
     /// Registers a closed pipeline behavior for a specific service type.
     /// </summary>
-    public DispatcherServiceConfiguration AddBehavior(Type serviceType, Type implementationType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+    public DispatcherServiceConfiguration AddBehavior(Type serviceType, [DynamicallyAccessedMembers(Members.Handler)] Type implementationType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
     {
         BehaviorsToRegister.Add(new ServiceDescriptor(serviceType, implementationType, serviceLifetime));
         return this;
@@ -170,31 +197,31 @@ public class DispatcherServiceConfiguration
     /// <summary>
     /// Registers an open generic stream pipeline behavior.
     /// </summary>
-    public DispatcherServiceConfiguration AddOpenStreamBehavior(Type openBehaviorType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+    public DispatcherServiceConfiguration AddOpenStreamBehavior([DynamicallyAccessedMembers(Members.Handler)] Type openBehaviorType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
         => AddOpenType(openBehaviorType, typeof(IStreamPipelineBehavior<,>), StreamBehaviorsToRegister, serviceLifetime);
 
     /// <summary>
     /// Registers a closed stream pipeline behavior for the interfaces it implements.
     /// </summary>
-    public DispatcherServiceConfiguration AddStreamBehavior<TImplementationType>(ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+    public DispatcherServiceConfiguration AddStreamBehavior<[DynamicallyAccessedMembers(Members.Handler)] TImplementationType>(ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
         => AddStreamBehavior(typeof(TImplementationType), serviceLifetime);
 
     /// <summary>
     /// Registers a closed stream pipeline behavior for a specific service type.
     /// </summary>
-    public DispatcherServiceConfiguration AddStreamBehavior<TServiceType, TImplementationType>(ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+    public DispatcherServiceConfiguration AddStreamBehavior<TServiceType, [DynamicallyAccessedMembers(Members.Handler)] TImplementationType>(ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
         => AddStreamBehavior(typeof(TServiceType), typeof(TImplementationType), serviceLifetime);
 
     /// <summary>
     /// Registers a closed stream pipeline behavior for the interfaces it implements.
     /// </summary>
-    public DispatcherServiceConfiguration AddStreamBehavior(Type implementationType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+    public DispatcherServiceConfiguration AddStreamBehavior([DynamicallyAccessedMembers(Members.Handler)] Type implementationType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
         => AddClosedType(implementationType, typeof(IStreamPipelineBehavior<,>), StreamBehaviorsToRegister, serviceLifetime);
 
     /// <summary>
     /// Registers a closed stream pipeline behavior for a specific service type.
     /// </summary>
-    public DispatcherServiceConfiguration AddStreamBehavior(Type serviceType, Type implementationType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+    public DispatcherServiceConfiguration AddStreamBehavior(Type serviceType, [DynamicallyAccessedMembers(Members.Handler)] Type implementationType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
     {
         StreamBehaviorsToRegister.Add(new ServiceDescriptor(serviceType, implementationType, serviceLifetime));
         return this;
@@ -203,31 +230,31 @@ public class DispatcherServiceConfiguration
     /// <summary>
     /// Registers an open generic request pre-processor, applied to every request.
     /// </summary>
-    public DispatcherServiceConfiguration AddOpenRequestPreProcessor(Type openBehaviorType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+    public DispatcherServiceConfiguration AddOpenRequestPreProcessor([DynamicallyAccessedMembers(Members.Handler)] Type openBehaviorType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
         => AddOpenType(openBehaviorType, typeof(IRequestPreProcessor<>), RequestPreProcessorsToRegister, serviceLifetime);
 
     /// <summary>
     /// Registers a closed request pre-processor for the interfaces it implements.
     /// </summary>
-    public DispatcherServiceConfiguration AddRequestPreProcessor<TImplementationType>(ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+    public DispatcherServiceConfiguration AddRequestPreProcessor<[DynamicallyAccessedMembers(Members.Handler)] TImplementationType>(ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
         => AddRequestPreProcessor(typeof(TImplementationType), serviceLifetime);
 
     /// <summary>
     /// Registers a closed request pre-processor for a specific service type.
     /// </summary>
-    public DispatcherServiceConfiguration AddRequestPreProcessor<TServiceType, TImplementationType>(ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+    public DispatcherServiceConfiguration AddRequestPreProcessor<TServiceType, [DynamicallyAccessedMembers(Members.Handler)] TImplementationType>(ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
         => AddRequestPreProcessor(typeof(TServiceType), typeof(TImplementationType), serviceLifetime);
 
     /// <summary>
     /// Registers a closed request pre-processor for the interfaces it implements.
     /// </summary>
-    public DispatcherServiceConfiguration AddRequestPreProcessor(Type implementationType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+    public DispatcherServiceConfiguration AddRequestPreProcessor([DynamicallyAccessedMembers(Members.Handler)] Type implementationType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
         => AddClosedType(implementationType, typeof(IRequestPreProcessor<>), RequestPreProcessorsToRegister, serviceLifetime);
 
     /// <summary>
     /// Registers a closed request pre-processor for a specific service type.
     /// </summary>
-    public DispatcherServiceConfiguration AddRequestPreProcessor(Type serviceType, Type implementationType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+    public DispatcherServiceConfiguration AddRequestPreProcessor(Type serviceType, [DynamicallyAccessedMembers(Members.Handler)] Type implementationType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
     {
         RequestPreProcessorsToRegister.Add(new ServiceDescriptor(serviceType, implementationType, serviceLifetime));
         return this;
@@ -236,37 +263,37 @@ public class DispatcherServiceConfiguration
     /// <summary>
     /// Registers an open generic request post-processor, applied to every request.
     /// </summary>
-    public DispatcherServiceConfiguration AddOpenRequestPostProcessor(Type openBehaviorType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+    public DispatcherServiceConfiguration AddOpenRequestPostProcessor([DynamicallyAccessedMembers(Members.Handler)] Type openBehaviorType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
         => AddOpenType(openBehaviorType, typeof(IRequestPostProcessor<,>), RequestPostProcessorsToRegister, serviceLifetime);
 
     /// <summary>
     /// Registers a closed request post-processor for the interfaces it implements.
     /// </summary>
-    public DispatcherServiceConfiguration AddRequestPostProcessor<TImplementationType>(ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+    public DispatcherServiceConfiguration AddRequestPostProcessor<[DynamicallyAccessedMembers(Members.Handler)] TImplementationType>(ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
         => AddRequestPostProcessor(typeof(TImplementationType), serviceLifetime);
 
     /// <summary>
     /// Registers a closed request post-processor for a specific service type.
     /// </summary>
-    public DispatcherServiceConfiguration AddRequestPostProcessor<TServiceType, TImplementationType>(ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+    public DispatcherServiceConfiguration AddRequestPostProcessor<TServiceType, [DynamicallyAccessedMembers(Members.Handler)] TImplementationType>(ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
         => AddRequestPostProcessor(typeof(TServiceType), typeof(TImplementationType), serviceLifetime);
 
     /// <summary>
     /// Registers a closed request post-processor for the interfaces it implements.
     /// </summary>
-    public DispatcherServiceConfiguration AddRequestPostProcessor(Type implementationType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+    public DispatcherServiceConfiguration AddRequestPostProcessor([DynamicallyAccessedMembers(Members.Handler)] Type implementationType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
         => AddClosedType(implementationType, typeof(IRequestPostProcessor<,>), RequestPostProcessorsToRegister, serviceLifetime);
 
     /// <summary>
     /// Registers a closed request post-processor for a specific service type.
     /// </summary>
-    public DispatcherServiceConfiguration AddRequestPostProcessor(Type serviceType, Type implementationType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+    public DispatcherServiceConfiguration AddRequestPostProcessor(Type serviceType, [DynamicallyAccessedMembers(Members.Handler)] Type implementationType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
     {
         RequestPostProcessorsToRegister.Add(new ServiceDescriptor(serviceType, implementationType, serviceLifetime));
         return this;
     }
 
-    private DispatcherServiceConfiguration AddClosedType(Type implementationType, Type openInterface, List<ServiceDescriptor> target, ServiceLifetime serviceLifetime)
+    private DispatcherServiceConfiguration AddClosedType([DynamicallyAccessedMembers(Members.Handler)] Type implementationType, Type openInterface, List<ServiceDescriptor> target, ServiceLifetime serviceLifetime)
     {
         var implementedInterfaces = implementationType
             .FindInterfacesThatClose(openInterface)
@@ -285,7 +312,7 @@ public class DispatcherServiceConfiguration
         return this;
     }
 
-    private DispatcherServiceConfiguration AddOpenType(Type openType, Type openInterface, List<ServiceDescriptor> target, ServiceLifetime serviceLifetime)
+    private DispatcherServiceConfiguration AddOpenType([DynamicallyAccessedMembers(Members.Handler)] Type openType, Type openInterface, List<ServiceDescriptor> target, ServiceLifetime serviceLifetime)
     {
         if (!openType.IsGenericType)
         {

@@ -1,5 +1,5 @@
 using System;
-using System.Linq;
+using System.Diagnostics.CodeAnalysis;
 
 namespace AspNetCore.Dispatcher.Results;
 
@@ -61,6 +61,8 @@ public sealed class Result<TValue> : IResultBase
 {
     private readonly TValue _value;
 
+    static Result() => ResultFailure<Result<TValue>>.Factory = static error => Failure(error);
+
     private Result(TValue value, Error? error)
     {
         _value = value;
@@ -101,11 +103,27 @@ public sealed class Result<TValue> : IResultBase
 
 /// <summary>
 /// Builds a failed result for a response type that is a <see cref="Result"/> or <see cref="Result{TValue}"/>.
+/// Reflection-free, so it works under trimming and Native AOT.
 /// </summary>
 /// <typeparam name="TResponse">The response type of a request</typeparam>
 public static class ResultFailure<TResponse>
 {
-    private static readonly Func<Error, TResponse>? Factory = Build();
+    // Written by the static constructor of Result<TValue>, which knows how to build its own failure.
+    internal static Func<Error, TResponse>? Factory;
+
+    [UnconditionalSuppressMessage("Trimming", "IL2059", Justification = "Result<TValue> is always instantiated by the handler that returns it, so its static constructor is preserved; for other types the call is a no-op.")]
+    static ResultFailure()
+    {
+        if (typeof(TResponse) == typeof(Result))
+        {
+            Factory = static error => (TResponse)(object)Result.Failure(error);
+        }
+        else
+        {
+            // For Result<T> this runs its static constructor, which fills Factory. For any other type it does nothing.
+            System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(TResponse).TypeHandle);
+        }
+    }
 
     /// <summary>True when <typeparamref name="TResponse"/> is a result type that can represent a failure.</summary>
     public static bool IsSupported => Factory != null;
@@ -115,23 +133,4 @@ public static class ResultFailure<TResponse>
         => Factory != null
             ? Factory(error)
             : throw new InvalidOperationException($"{typeof(TResponse)} is not a Result type.");
-
-    private static Func<Error, TResponse>? Build()
-    {
-        var type = typeof(TResponse);
-
-        if (type != typeof(Result) && !(type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Result<>)))
-        {
-            return null;
-        }
-
-        var method = type
-            .GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
-            .FirstOrDefault(static m => m.Name == "Failure"
-                                        && !m.IsGenericMethodDefinition
-                                        && m.GetParameters().Length == 1
-                                        && m.GetParameters()[0].ParameterType == typeof(Error));
-
-        return (Func<Error, TResponse>?)method?.CreateDelegate(typeof(Func<Error, TResponse>));
-    }
 }

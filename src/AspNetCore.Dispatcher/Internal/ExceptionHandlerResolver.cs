@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -34,6 +35,8 @@ internal readonly struct ResolvedExceptionHandler
 /// de-duplicated by implementation type and ordered so the handler declaring the most derived
 /// exception type runs first.
 /// </remarks>
+[UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The reflection resolver runs only when dynamic code is supported; Native AOT uses the generated exception catalog instead.")]
+[UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "The reflection resolver runs only on the JIT, where handler types are not trimmed.")]
 internal static class ExceptionHandlerResolver
 {
     public static IReadOnlyList<ResolvedExceptionHandler> Resolve<TRequest>(

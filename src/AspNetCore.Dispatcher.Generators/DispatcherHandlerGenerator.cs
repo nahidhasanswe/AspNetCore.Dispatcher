@@ -42,6 +42,14 @@ public sealed class DispatcherHandlerGenerator : IIncrementalGenerator
         DiagnosticSeverity.Info,
         isEnabledByDefault: true);
 
+    internal static readonly DiagnosticDescriptor OpenExceptionHandler = new DiagnosticDescriptor(
+        "DISP004",
+        "Open generic exception handler does not run under Native AOT",
+        "'{0}' is an open generic exception handler or action. It is registered, and works on the JIT, but Native AOT cannot match it to a thrown exception, so it will not run there. Declare it for specific request and exception types instead.",
+        Category,
+        DiagnosticSeverity.Info,
+        isEnabledByDefault: true);
+
     private static readonly ContractSpec[] Specs =
     {
         new ContractSpec("AspNetCore.Dispatcher.IRequestHandler`2", Kind.Request, unique: true, wrapper: true, openAllowed: false),
@@ -163,12 +171,12 @@ public sealed class DispatcherHandlerGenerator : IIncrementalGenerator
                 case Kind.VoidRequest:
                     code.AppendLine($"            services.TryAdd(new ServiceDescriptor(typeof({service}), typeof({implementation}), lifetime));");
                     code.AppendLine($"            services.TryAdd(new ServiceDescriptor(typeof(global::AspNetCore.Dispatcher.IRequestHandler<{arguments[0]}, global::AspNetCore.Dispatcher.Unit>), typeof(global::AspNetCore.Dispatcher.Internal.VoidRequestHandlerAdapter<{arguments[0]}>), lifetime));");
-                    code.AppendLine($"            global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.AddRequest<{arguments[0]}, global::AspNetCore.Dispatcher.Unit>();");
+                    code.AppendLine($"            global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.AddRequest<{arguments[0]}, global::AspNetCore.Dispatcher.Unit>(services, plan);");
                     break;
 
                 case Kind.Request:
                     code.AppendLine($"            services.TryAdd(new ServiceDescriptor(typeof({service}), typeof({implementation}), lifetime));");
-                    code.AppendLine($"            global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.AddRequest<{arguments[0]}, {arguments[1]}>();");
+                    code.AppendLine($"            global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.AddRequest<{arguments[0]}, {arguments[1]}>(services, plan);");
                     break;
 
                 case Kind.Stream:
@@ -179,6 +187,16 @@ public sealed class DispatcherHandlerGenerator : IIncrementalGenerator
                 case Kind.Notification:
                     code.AppendLine($"            services.TryAddEnumerable(new ServiceDescriptor(typeof({service}), typeof({implementation}), lifetime));");
                     code.AppendLine($"            global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.AddNotification<{arguments[0]}>();");
+                    break;
+
+                case Kind.ExceptionHandler:
+                    code.AppendLine($"            services.TryAddEnumerable(new ServiceDescriptor(typeof({service}), typeof({implementation}), lifetime));");
+                    code.AppendLine($"            global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.AddExceptionHandler<{arguments[0]}, {arguments[1]}, {arguments[2]}>();");
+                    break;
+
+                case Kind.ExceptionAction:
+                    code.AppendLine($"            services.TryAddEnumerable(new ServiceDescriptor(typeof({service}), typeof({implementation}), lifetime));");
+                    code.AppendLine($"            global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.AddExceptionAction<{arguments[0]}, {arguments[1]}>();");
                     break;
 
                 default:
@@ -225,6 +243,11 @@ public sealed class DispatcherHandlerGenerator : IIncrementalGenerator
             code.AppendLine($"            services.TryAddEnumerable(new ServiceDescriptor(typeof({service}), typeof({implementation}), lifetime));");
 
             model.Registrations.Add(new Registration(null, code.ToString()));
+
+            if (spec.Kind == Kind.ExceptionHandler || spec.Kind == Kind.ExceptionAction)
+            {
+                model.Diagnostics.Add(new DiagnosticInfo(OpenExceptionHandler, implementationDisplay));
+            }
         }
 
         if (unsupported)
@@ -286,6 +309,7 @@ public sealed class DispatcherHandlerGenerator : IIncrementalGenerator
         builder.AppendLine($"        /// <summary>Registers every handler, validator, exception handler, exception action and request processor of <c>{assemblyName}</c> without scanning.</summary>");
         builder.AppendLine($"        public static IServiceCollection Add{identifier}DispatcherHandlers(this IServiceCollection services, ServiceLifetime lifetime = ServiceLifetime.Transient)");
         builder.AppendLine("        {");
+        builder.AppendLine("            var plan = global::AspNetCore.Dispatcher.DispatcherGeneratedRegistry.GetBehaviorPlan(services);");
 
         foreach (var model in models)
         {

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
@@ -40,22 +42,28 @@ public class RequestExceptionProcessorBehavior<TRequest, TResponse> : IPipelineB
         {
             var state = new RequestExceptionHandlerState<TResponse>();
 
-            var handlers = ExceptionHandlerResolver.Resolve(
-                _serviceProvider,
-                typeof(IRequestExceptionHandler<,,>),
-                exceptionType => typeof(IRequestExceptionHandler<,,>).MakeGenericType(typeof(TRequest), typeof(TResponse), exceptionType),
-                nameof(IRequestExceptionHandler<TRequest, TResponse, Exception>.Handle),
-                exception,
-                request,
-                MethodCache);
-
-            foreach (var handler in handlers)
+            if (ExceptionResolution.UseCatalog)
             {
-                await Invoke(handler, request, exception, state, cancellationToken).ConfigureAwait(false);
-
-                if (state.Handled)
+                foreach (var call in ExceptionHandlerCatalog<TRequest, TResponse>.Resolve(_serviceProvider, exception, request))
                 {
-                    break;
+                    await call(request, exception, state, cancellationToken).ConfigureAwait(false);
+
+                    if (state.Handled)
+                    {
+                        break;
+                    }
+                }
+            }
+            else
+            {
+                foreach (var handler in ResolveByReflection(request, exception))
+                {
+                    await Invoke(handler, request, exception, state, cancellationToken).ConfigureAwait(false);
+
+                    if (state.Handled)
+                    {
+                        break;
+                    }
                 }
             }
 
@@ -67,6 +75,18 @@ public class RequestExceptionProcessorBehavior<TRequest, TResponse> : IPipelineB
             return state.Response!;
         }
     }
+
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Reached only when ExceptionResolution.UseCatalog is false, that is, when dynamic code is supported.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Reached only on the JIT, where handler types are not trimmed.")]
+    private IReadOnlyList<ResolvedExceptionHandler> ResolveByReflection(TRequest request, Exception exception)
+        => ExceptionHandlerResolver.Resolve(
+            _serviceProvider,
+            typeof(IRequestExceptionHandler<,,>),
+            exceptionType => typeof(IRequestExceptionHandler<,,>).MakeGenericType(typeof(TRequest), typeof(TResponse), exceptionType),
+            nameof(IRequestExceptionHandler<TRequest, TResponse, Exception>.Handle),
+            exception,
+            request,
+            MethodCache);
 
     private static async Task Invoke(ResolvedExceptionHandler handler, TRequest request, Exception exception, RequestExceptionHandlerState<TResponse> state, CancellationToken cancellationToken)
     {

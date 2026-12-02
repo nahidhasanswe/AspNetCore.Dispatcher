@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using AspNetCore.Dispatcher.Behaviors;
+using AspNetCore.Dispatcher.Internal;
 using AspNetCore.Dispatcher.Pipeline;
 using AspNetCore.Dispatcher.Results;
 using Microsoft.Extensions.DependencyInjection;
@@ -237,10 +238,268 @@ public class FullGeneratedTests
                 .Select(d => d.ServiceType + " -> " + d.ImplementationType)
                 .ToHashSet();
 
-        var fromScan = Pairs(scanned);
-        var fromGenerator = Pairs(generated);
+        // The scan also registers an exception handler or action under each narrower exception type it can handle
+        // (the interfaces are contravariant, but the container ignores variance). The generator registers the
+        // declared type only; resolution walks the exception's base types, and the ordering tests cover behavior.
+        static bool IsExceptionService(string pair) => pair.Contains("IRequestExceptionHandler`3") || pair.Contains("IRequestExceptionAction`2");
+
+        var fromScan = Pairs(scanned).Where(p => !IsExceptionService(p)).ToArray();
+        var fromGenerator = Pairs(generated).Where(p => !IsExceptionService(p)).ToArray();
 
         Assert.NotEmpty(fromScan);
-        Assert.Equal(fromScan.OrderBy(x => x), fromGenerator.OrderBy(x => x));
+
+        // Name the differences, so a failure says what is missing or extra rather than "collections differ".
+        Assert.True(!fromScan.Except(fromGenerator).Any(), "Scanned but not generated:" + Environment.NewLine + string.Join(Environment.NewLine, fromScan.Except(fromGenerator)));
+        Assert.True(!fromGenerator.Except(fromScan).Any(), "Generated but not scanned:" + Environment.NewLine + string.Join(Environment.NewLine, fromGenerator.Except(fromScan)));
+    }
+
+    // --- exception resolution order, compared between the reflection resolver and the AOT catalog ---
+
+    public static readonly List<string> OrderLog = new List<string>();
+
+    private static void Order(string entry)
+    {
+        lock (Gate)
+        {
+            OrderLog.Add(entry);
+        }
+    }
+
+    public record Fail : IRequest<int>;
+
+    public class FailHandler : IRequestHandler<Fail, int>
+    {
+        public static Exception? ToThrow;
+
+        public Task<int> Handle(Fail request, CancellationToken cancellationToken) => throw ToThrow!;
+    }
+
+    public class FailArithmetic : IRequestExceptionHandler<Fail, int, ArithmeticException>
+    {
+        public Task Handle(Fail request, ArithmeticException exception, RequestExceptionHandlerState<int> state, CancellationToken cancellationToken)
+        {
+            Order("arithmetic");
+            return Task.CompletedTask;
+        }
+    }
+
+    public class FailDivideByZero : IRequestExceptionHandler<Fail, int, DivideByZeroException>
+    {
+        public Task Handle(Fail request, DivideByZeroException exception, RequestExceptionHandlerState<int> state, CancellationToken cancellationToken)
+        {
+            Order("divide-by-zero");
+            return Task.CompletedTask;
+        }
+    }
+
+    public class FailAnything : IRequestExceptionHandler<Fail, int, Exception>
+    {
+        public Task Handle(Fail request, Exception exception, RequestExceptionHandlerState<int> state, CancellationToken cancellationToken)
+        {
+            Order("anything");
+            state.SetHandled(0);
+            return Task.CompletedTask;
+        }
+    }
+
+    public record FailLoudly : IRequest<int>;
+
+    public class FailLoudlyHandler : IRequestHandler<FailLoudly, int>
+    {
+        public static Exception? ToThrow;
+
+        public Task<int> Handle(FailLoudly request, CancellationToken cancellationToken) => throw ToThrow!;
+    }
+
+    public class LoudArithmetic : IRequestExceptionAction<FailLoudly, ArithmeticException>
+    {
+        public Task Execute(FailLoudly request, ArithmeticException exception, CancellationToken cancellationToken)
+        {
+            Order("action-arithmetic");
+            return Task.CompletedTask;
+        }
+    }
+
+    public class LoudDivideByZero : IRequestExceptionAction<FailLoudly, DivideByZeroException>
+    {
+        public Task Execute(FailLoudly request, DivideByZeroException exception, CancellationToken cancellationToken)
+        {
+            Order("action-divide-by-zero");
+            return Task.CompletedTask;
+        }
+    }
+
+    public class LoudAnything : IRequestExceptionAction<FailLoudly, Exception>
+    {
+        public Task Execute(FailLoudly request, Exception exception, CancellationToken cancellationToken)
+        {
+            Order("action-anything");
+            return Task.CompletedTask;
+        }
+    }
+
+    private static async Task<string[]> RunFail(bool catalog, Exception toThrow)
+    {
+        ExceptionResolution.ForceCatalog = catalog;
+
+        try
+        {
+            lock (Gate) OrderLog.Clear();
+            FailHandler.ToThrow = toThrow;
+            using var provider = Build();
+
+            await provider.GetRequiredService<ISender>().Send(new Fail());
+
+            lock (Gate) return OrderLog.ToArray();
+        }
+        finally
+        {
+            ExceptionResolution.ForceCatalog = null;
+        }
+    }
+
+    private static async Task<string[]> RunFailLoudly(bool catalog, Exception toThrow)
+    {
+        ExceptionResolution.ForceCatalog = catalog;
+
+        try
+        {
+            lock (Gate) OrderLog.Clear();
+            FailLoudlyHandler.ToThrow = toThrow;
+            using var provider = Build();
+
+            await Assert.ThrowsAnyAsync<Exception>(() => provider.GetRequiredService<ISender>().Send(new FailLoudly()));
+
+            lock (Gate) return OrderLog.ToArray();
+        }
+        finally
+        {
+            ExceptionResolution.ForceCatalog = null;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)] // reflection resolver, used on the JIT
+    [InlineData(true)]  // generated catalog, used under Native AOT
+    public async Task Exception_handlers_run_nearest_exception_first(bool catalog)
+    {
+        Assert.Equal(new[] { "divide-by-zero", "arithmetic", "anything" }, await RunFail(catalog, new DivideByZeroException()));
+        Assert.Equal(new[] { "arithmetic", "anything" }, await RunFail(catalog, new OverflowException())); // Overflow derives from Arithmetic
+        Assert.Equal(new[] { "anything" }, await RunFail(catalog, new InvalidOperationException()));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Exception_actions_run_nearest_exception_first(bool catalog)
+    {
+        Assert.Equal(new[] { "action-divide-by-zero", "action-arithmetic", "action-anything" }, await RunFailLoudly(catalog, new DivideByZeroException()));
+        Assert.Equal(new[] { "action-anything" }, await RunFailLoudly(catalog, new InvalidOperationException()));
+    }
+
+    [Fact]
+    public async Task The_catalog_still_recovers_and_observes_the_ordinary_cases()
+    {
+        ExceptionResolution.ForceCatalog = true;
+
+        try
+        {
+            lock (Gate) Log.Clear();
+            using var provider = Build();
+            var sender = provider.GetRequiredService<ISender>();
+
+            Assert.Equal(-1, await sender.Send(new Divide(1, 0)));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => sender.Send(new Explode()));
+
+            lock (Gate)
+            {
+                Assert.Contains("recovered", Log);
+                Assert.Contains("action", Log);
+            }
+        }
+        finally
+        {
+            ExceptionResolution.ForceCatalog = null;
+        }
+    }
+
+    // --- pipeline order: generated plan versus assembly scan ---
+
+    public class OuterBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+        where TRequest : notnull
+    {
+        public Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken) => next(cancellationToken);
+    }
+
+    public class InnerBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+        where TRequest : notnull
+    {
+        public Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken) => next(cancellationToken);
+    }
+
+    public sealed class InnerCloser : IBehaviorCloser
+    {
+        public void Close<TRequest, TResponse>(IServiceCollection services, ServiceLifetime lifetime)
+            where TRequest : notnull
+            => services.AddPipelineBehavior<TRequest, TResponse, InnerBehavior<TRequest, TResponse>>(lifetime);
+    }
+
+    public class DivideOnlyBehavior : IPipelineBehavior<Divide, int>
+    {
+        public Task<int> Handle(Divide request, RequestHandlerDelegate<int> next, CancellationToken cancellationToken) => next(cancellationToken);
+    }
+
+    private static void ConfigurePipeline(DispatcherServiceConfiguration configuration)
+    {
+        configuration.AutoRegisterRequestProcessors = true;
+        configuration.AddTracingBehavior();
+        configuration.AddLoggingBehavior();
+        configuration.AddValidationBehavior();
+        configuration.AddOpenBehavior(typeof(OuterBehavior<,>));                       // no closer: closed by reflection on the JIT
+        configuration.AddOpenBehavior(typeof(InnerBehavior<,>), new InnerCloser());    // closer: closed at compile time
+        configuration.AddBehavior<IPipelineBehavior<Divide, int>, DivideOnlyBehavior>(); // closed for one request
+    }
+
+    private static string[] PipelineOf<TRequest, TResponse>(IServiceCollection services)
+        where TRequest : notnull
+    {
+        using var provider = services.BuildServiceProvider();
+
+        return provider.GetServices<IPipelineBehavior<TRequest, TResponse>>()
+            .Select(behavior => behavior.GetType().IsGenericType ? behavior.GetType().GetGenericTypeDefinition().Name : behavior.GetType().Name)
+            .ToArray();
+    }
+
+    [Fact]
+    public void The_generated_pipeline_has_the_same_behaviors_in_the_same_order_as_the_scan()
+    {
+        IServiceCollection Scanned() => new ServiceCollection().AddDispatcher(c =>
+        {
+            c.RegisterServicesFromAssemblyContaining<FullGeneratedTests>();
+            c.TypeEvaluator = t => IsInside(t, typeof(FullGeneratedTests));
+            ConfigurePipeline(c);
+        });
+
+        IServiceCollection Generated() => new ServiceCollection()
+            .AddDispatcherCore(ConfigurePipeline)
+            .AddAspNetCoreDispatcherGeneratorsTestsDispatcherHandlers();
+
+        var scannedDivide = PipelineOf<Divide, int>(Scanned());
+        var generatedDivide = PipelineOf<Divide, int>(Generated());
+
+        Assert.Equal(scannedDivide, generatedDivide);
+        // Exception behaviors outermost, then processors, then the configured behaviors in the order they were added.
+        Assert.Equal(
+            new[]
+            {
+                "RequestExceptionActionProcessorBehavior`2", "RequestExceptionProcessorBehavior`2",
+                "RequestPreProcessorBehavior`2", "RequestPostProcessorBehavior`2",
+                "TracingBehavior`2", "LoggingBehavior`2", "ValidationBehavior`2",
+                "OuterBehavior`2", "InnerBehavior`2", "DivideOnlyBehavior",
+            },
+            generatedDivide);
+
+        Assert.Equal(PipelineOf<PlaceOrder, Result<string>>(Scanned()), PipelineOf<PlaceOrder, Result<string>>(Generated()));
+        Assert.DoesNotContain("DivideOnlyBehavior", PipelineOf<PlaceOrder, Result<string>>(Generated()));
     }
 }

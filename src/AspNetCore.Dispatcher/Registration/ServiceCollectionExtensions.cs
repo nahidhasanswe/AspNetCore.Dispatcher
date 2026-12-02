@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using AspNetCore.Dispatcher;
 using AspNetCore.Dispatcher.Registration;
@@ -15,6 +16,8 @@ public static class ServiceCollectionExtensions
     /// </summary>
     /// <param name="services">Service collection</param>
     /// <param name="configuration">Configuration callback</param>
+    [RequiresUnreferencedCode("Scans assemblies by reflection, which trimming cannot follow. For trimming or Native AOT, use AddDispatcherCore with AspNet.Core.Dispatcher.Generators.")]
+    [RequiresDynamicCode("Closes generic handlers at runtime. For Native AOT, use AddDispatcherCore with AspNet.Core.Dispatcher.Generators.")]
     public static IServiceCollection AddDispatcher(this IServiceCollection services, Action<DispatcherServiceConfiguration> configuration)
     {
         if (services == null)
@@ -38,6 +41,8 @@ public static class ServiceCollectionExtensions
     /// </summary>
     /// <param name="services">Service collection</param>
     /// <param name="configuration">Prepared configuration</param>
+    [RequiresUnreferencedCode("Scans assemblies by reflection, which trimming cannot follow. For trimming or Native AOT, use AddDispatcherCore with AspNet.Core.Dispatcher.Generators.")]
+    [RequiresDynamicCode("Closes generic handlers at runtime. For Native AOT, use AddDispatcherCore with AspNet.Core.Dispatcher.Generators.")]
     public static IServiceCollection AddDispatcher(this IServiceCollection services, DispatcherServiceConfiguration configuration)
     {
         if (services == null)
@@ -56,7 +61,7 @@ public static class ServiceCollectionExtensions
         }
 
         ServiceRegistrar.AddDispatcherClassesWithTimeout(services, configuration);
-        ServiceRegistrar.AddRequiredServices(services, configuration);
+        CoreRegistrar.AddRequiredServices(services, configuration);
 
         return services;
     }
@@ -66,6 +71,8 @@ public static class ServiceCollectionExtensions
     /// </summary>
     /// <param name="services">Service collection</param>
     /// <param name="assemblies">Assemblies to scan</param>
+    [RequiresUnreferencedCode("Scans assemblies by reflection, which trimming cannot follow. For trimming or Native AOT, use AddDispatcherCore with AspNet.Core.Dispatcher.Generators.")]
+    [RequiresDynamicCode("Closes generic handlers at runtime. For Native AOT, use AddDispatcherCore with AspNet.Core.Dispatcher.Generators.")]
     public static IServiceCollection AddDispatcher(this IServiceCollection services, params Assembly[] assemblies)
         => services.AddDispatcher(configuration => configuration.RegisterServicesFromAssemblies(assemblies));
 
@@ -74,6 +81,8 @@ public static class ServiceCollectionExtensions
     /// </summary>
     /// <typeparam name="T">Type whose assembly is scanned</typeparam>
     /// <param name="services">Service collection</param>
+    [RequiresUnreferencedCode("Scans assemblies by reflection, which trimming cannot follow. For trimming or Native AOT, use AddDispatcherCore with AspNet.Core.Dispatcher.Generators.")]
+    [RequiresDynamicCode("Closes generic handlers at runtime. For Native AOT, use AddDispatcherCore with AspNet.Core.Dispatcher.Generators.")]
     public static IServiceCollection AddDispatcherFromAssemblyContaining<T>(this IServiceCollection services)
         => services.AddDispatcher(configuration => configuration.RegisterServicesFromAssemblyContaining<T>());
 
@@ -94,7 +103,7 @@ public static class ServiceCollectionExtensions
         var serviceConfiguration = new DispatcherServiceConfiguration();
         configuration?.Invoke(serviceConfiguration);
 
-        ServiceRegistrar.AddRequiredServices(services, serviceConfiguration);
+        CoreRegistrar.AddCoreServices(services, serviceConfiguration);
 
         return services;
     }

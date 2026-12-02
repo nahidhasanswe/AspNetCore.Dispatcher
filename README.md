@@ -180,6 +180,7 @@ cfg.AddOpenBehavior(typeof(TimingBehavior<,>));
 | [ASP.NET Core integration](https://github.com/nahidhasanswe/AspNetCore.Dispatcher/blob/main/docs/aspnet-core.md) | Controllers, minimal APIs, scopes, background services, exception mapping |
 | [Built-in features](https://github.com/nahidhasanswe/AspNetCore.Dispatcher/blob/main/docs/built-in-features.md) | Validation, `Result<T>`, logging, tracing, publishers, minimal API endpoints |
 | [Source generator (preview)](https://github.com/nahidhasanswe/AspNetCore.Dispatcher/blob/main/docs/source-generator.md) | Compile-time handler registration, no assembly scan at startup |
+| [Native AOT](https://github.com/nahidhasanswe/AspNetCore.Dispatcher/blob/main/docs/native-aot.md) | Publishing with PublishAot, what is supported, closers for custom behaviors |
 | [Testing](https://github.com/nahidhasanswe/AspNetCore.Dispatcher/blob/main/docs/testing.md) | Unit-testing handlers and behaviors, integration tests, faking the dispatcher |
 | [Migrating from MediatR](https://github.com/nahidhasanswe/AspNetCore.Dispatcher/blob/main/docs/migrating-from-mediatr.md) | Name-by-name mapping, the two behavior differences, bulk find-and-replace |
 | [How it works](https://github.com/nahidhasanswe/AspNetCore.Dispatcher/blob/main/docs/architecture.md) | Wrappers, caching, the void-handler adapter, performance and AOT notes |
@@ -190,7 +191,7 @@ cfg.AddOpenBehavior(typeof(TimingBehavior<,>));
 |---|---|
 | Frameworks | `netstandard2.0` (covers .NET Framework 4.6.1+), `net8.0`, `net9.0`, `net10.0`, `net11.0`. Tests run on net8.0 through net11.0. |
 | Container | Any `IServiceCollection` / `IServiceProvider`. `AddDispatcher` uses only the standard abstractions. |
-| Trimming / Native AOT | Not supported. Handler pipelines are constructed with `MakeGenericType` and `Activator.CreateInstance`, which trimming cannot see. |
+| Trimming / Native AOT | Supported with the source generator (`AddDispatcherCore`), see [Native AOT](https://github.com/nahidhasanswe/AspNetCore.Dispatcher/blob/main/docs/native-aot.md). Assembly scanning (`AddDispatcher`) is not. |
 | Thread safety | `IDispatcher` is safe to use concurrently. Handlers are resolved per call, so their own lifetime rules apply. |
 
 ## Versioning

@@ -1,10 +1,12 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 
 namespace AspNetCore.Dispatcher.Registration;
 
+[UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Used only by assembly scanning, which is reached through AddDispatcher overloads marked RequiresUnreferencedCode.")]
 internal static class TypeExtensions
 {
     public static bool IsConcrete(this Type type) => !type.IsAbstract && !type.IsInterface;
