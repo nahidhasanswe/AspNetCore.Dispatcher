@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
+using AspNetCore.Dispatcher.Behaviors;
 using AspNetCore.Dispatcher.Internal;
 using AspNetCore.Dispatcher.Pipeline;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,6 +43,7 @@ internal static class ServiceRegistrar
         ConnectImplementationsToTypesClosing(typeof(INotificationHandler<>), services, assembliesToScan, true, configuration, cancellationToken);
         ConnectImplementationsToTypesClosing(typeof(IRequestExceptionHandler<,,>), services, assembliesToScan, true, configuration, cancellationToken);
         ConnectImplementationsToTypesClosing(typeof(IRequestExceptionAction<,>), services, assembliesToScan, true, configuration, cancellationToken);
+        ConnectImplementationsToTypesClosing(typeof(IRequestValidator<>), services, assembliesToScan, true, configuration, cancellationToken);
 
         if (configuration.AutoRegisterRequestProcessors)
         {
@@ -263,7 +265,8 @@ internal static class ServiceRegistrar
         {
             typeof(INotificationHandler<>),
             typeof(IRequestExceptionHandler<,,>),
-            typeof(IRequestExceptionAction<,>)
+            typeof(IRequestExceptionAction<,>),
+            typeof(IRequestValidator<>)
         };
 
         if (configuration.AutoRegisterRequestProcessors)

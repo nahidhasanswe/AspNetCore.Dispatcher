@@ -7,6 +7,30 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-02
+
+First stable release of `AspNet.Core.Dispatcher`.
+
+### Added
+
+- `ValidationBehavior` with `IRequestValidator<T>`, `ValidationFailure` and `ValidationException`. Returns a
+  failed result for `Result` responses, throws otherwise.
+- `Result`, `Result<T>`, `Error`, `ErrorType`.
+- `LoggingBehavior` and `TracingBehavior`; `Publish` now emits `dispatcher.publish` activities. The
+  `ActivitySource` is `DispatcherDiagnostics.ActivitySourceName`.
+- `AddLoggingBehavior`, `AddValidationBehavior`, `AddTracingBehavior` configuration helpers.
+- `ContinueOnExceptionPublisher`, `ParallelPublisher`, `StopOnFirstExceptionPublisher`.
+- New, separately versioned package `AspNet.Core.Dispatcher.Http` (`1.0.0-preview.1`): `MapGetRequest`,
+  `MapPostRequest`, `MapPutRequest`, `MapPatchRequest` and `MapDeleteRequest` minimal API helpers.
+- New dependencies for `AspNet.Core.Dispatcher`: `Microsoft.Extensions.Logging.Abstractions`, and
+  `System.Diagnostics.DiagnosticSource` on netstandard2.0.
+
+### Fixed
+
+- Sending a request through a covariant `IRequest<TResponse>` or `IStreamRequest<TResponse>` variable
+  (for example `Send<object>(IRequest<string>)`) failed to find the handler and left a wrong wrapper
+  in the shared cache, breaking later sends of the same request type.
+
 ## [1.0.0-preview.1] - 2026-10-30
 
 First public preview. The API is complete; the prerelease label is there so it can still change in
@@ -84,5 +108,6 @@ response to feedback before `1.0.0`.
 - Trimming and Native AOT are not supported; see
   [docs/architecture.md](docs/architecture.md#trimming-and-native-aot).
 
-[Unreleased]: https://github.com/nahidhasanswe/AspNetCore.Dispatcher/compare/v1.0.0-preview.1...HEAD
+[Unreleased]: https://github.com/nahidhasanswe/AspNetCore.Dispatcher/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/nahidhasanswe/AspNetCore.Dispatcher/compare/v1.0.0-preview.1...v1.0.0
 [1.0.0-preview.1]: https://github.com/nahidhasanswe/AspNetCore.Dispatcher/releases/tag/v1.0.0-preview.1

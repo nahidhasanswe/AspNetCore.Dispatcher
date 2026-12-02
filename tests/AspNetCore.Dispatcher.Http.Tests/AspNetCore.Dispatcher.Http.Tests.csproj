@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework Condition="'$(TestTfm)' != ''">$(TestTfm)</TargetFramework>
+    <TestHostVersion>8.0.11</TestHostVersion>
+    <TestHostVersion Condition="'$(TestTfm)' == 'net10.0'">10.0.0</TestHostVersion>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>AspNetCore.Dispatcher.Http.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="$(TestHostVersion)" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../src/AspNetCore.Dispatcher.Http/AspNetCore.Dispatcher.Http.csproj" />
+  </ItemGroup>
+
+</Project>

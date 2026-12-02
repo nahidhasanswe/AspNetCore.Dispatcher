@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
+using AspNetCore.Dispatcher.Diagnostics;
 using AspNetCore.Dispatcher.NotificationPublishers;
 using AspNetCore.Dispatcher.Wrappers;
 
@@ -51,15 +53,16 @@ public class Dispatcher : IDispatcher
             throw new ArgumentNullException(nameof(request));
         }
 
-        var handler = (RequestHandlerWrapper<TResponse>)RequestHandlers.GetOrAdd(request.GetType(), static requestType =>
+        var handler = RequestHandlers.GetOrAdd(request.GetType(), static requestType => CreateRequestHandler(requestType, typeof(TResponse)));
+
+        if (handler is RequestHandlerWrapper<TResponse> typed)
         {
-            var wrapper = Activator.CreateInstance(typeof(RequestHandlerWrapperImpl<,>).MakeGenericType(requestType, typeof(TResponse)))
-                          ?? throw new InvalidOperationException($"Could not create wrapper type for {requestType}");
+            return typed.Handle(request, _serviceProvider, cancellationToken);
+        }
 
-            return (RequestHandlerBase)wrapper;
-        });
-
-        return handler.Handle(request, _serviceProvider, cancellationToken);
+        // IRequest<out TResponse> is covariant, so the static TResponse can be a base of the response
+        // the request really declares. The wrapper is built for the declared response type.
+        return HandleAndCast<TResponse>(handler.Handle(request, _serviceProvider, cancellationToken));
     }
 
     /// <inheritdoc />
@@ -74,13 +77,7 @@ public class Dispatcher : IDispatcher
         // Key on the runtime type, not typeof(TRequest): generic inference picks up the static
         // type, so a request held in a base-typed or interface-typed variable would otherwise look
         // for a handler of the base type and cache that wrapper for everyone else.
-        var handler = (RequestHandlerWrapper<Unit>)RequestHandlers.GetOrAdd(request.GetType(), static requestType =>
-        {
-            var wrapper = Activator.CreateInstance(typeof(RequestHandlerWrapperImpl<,>).MakeGenericType(requestType, typeof(Unit)))
-                          ?? throw new InvalidOperationException($"Could not create wrapper type for {requestType}");
-
-            return (RequestHandlerBase)wrapper;
-        });
+        var handler = RequestHandlers.GetOrAdd(request.GetType(), static requestType => CreateRequestHandler(requestType, typeof(Unit)));
 
         return handler.Handle(request, _serviceProvider, cancellationToken);
     }
@@ -93,23 +90,7 @@ public class Dispatcher : IDispatcher
             throw new ArgumentNullException(nameof(request));
         }
 
-        var handler = RequestHandlers.GetOrAdd(request.GetType(), static requestType =>
-        {
-            var requestInterfaceType = requestType
-                .GetInterfaces()
-                .FirstOrDefault(static i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IRequest<>));
-
-            if (requestInterfaceType is null)
-            {
-                throw new ArgumentException($"{requestType.Name} does not implement {nameof(IRequest)}", nameof(request));
-            }
-
-            var responseType = requestInterfaceType.GetGenericArguments()[0];
-            var wrapper = Activator.CreateInstance(typeof(RequestHandlerWrapperImpl<,>).MakeGenericType(requestType, responseType))
-                          ?? throw new InvalidOperationException($"Could not create wrapper for type {requestType}");
-
-            return (RequestHandlerBase)wrapper;
-        });
+        var handler = RequestHandlers.GetOrAdd(request.GetType(), static requestType => CreateRequestHandler(requestType, null));
 
         return handler.Handle(request, _serviceProvider, cancellationToken);
     }
@@ -122,15 +103,14 @@ public class Dispatcher : IDispatcher
             throw new ArgumentNullException(nameof(request));
         }
 
-        var streamHandler = (StreamRequestHandlerWrapper<TResponse>)StreamRequestHandlers.GetOrAdd(request.GetType(), static requestType =>
+        var streamHandler = StreamRequestHandlers.GetOrAdd(request.GetType(), static requestType => CreateStreamHandler(requestType, typeof(TResponse)));
+
+        if (streamHandler is StreamRequestHandlerWrapper<TResponse> typed)
         {
-            var wrapper = Activator.CreateInstance(typeof(StreamRequestHandlerWrapperImpl<,>).MakeGenericType(requestType, typeof(TResponse)))
-                          ?? throw new InvalidOperationException($"Could not create wrapper for type {requestType}");
+            return typed.Handle(request, _serviceProvider, cancellationToken);
+        }
 
-            return (StreamRequestHandlerBase)wrapper;
-        });
-
-        return streamHandler.Handle(request, _serviceProvider, cancellationToken);
+        return CastStream<TResponse>(streamHandler.Handle(request, _serviceProvider, cancellationToken));
     }
 
     /// <inheritdoc />
@@ -141,23 +121,7 @@ public class Dispatcher : IDispatcher
             throw new ArgumentNullException(nameof(request));
         }
 
-        var handler = StreamRequestHandlers.GetOrAdd(request.GetType(), static requestType =>
-        {
-            var requestInterfaceType = requestType
-                .GetInterfaces()
-                .FirstOrDefault(static i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IStreamRequest<>));
-
-            if (requestInterfaceType is null)
-            {
-                throw new ArgumentException($"{requestType.Name} does not implement IStreamRequest<TResponse>", nameof(request));
-            }
-
-            var responseType = requestInterfaceType.GetGenericArguments()[0];
-            var wrapper = Activator.CreateInstance(typeof(StreamRequestHandlerWrapperImpl<,>).MakeGenericType(requestType, responseType))
-                          ?? throw new InvalidOperationException($"Could not create wrapper for type {requestType}");
-
-            return (StreamRequestHandlerBase)wrapper;
-        });
+        var handler = StreamRequestHandlers.GetOrAdd(request.GetType(), static requestType => CreateStreamHandler(requestType, null));
 
         return handler.Handle(request, _serviceProvider, cancellationToken);
     }
@@ -210,6 +174,96 @@ public class Dispatcher : IDispatcher
             return (NotificationHandlerWrapper)wrapper;
         });
 
-        return handler.Handle(notification, _serviceProvider, PublishCore, cancellationToken);
+        var activity = DispatcherDiagnostics.ActivitySource.StartActivity("dispatcher.publish");
+
+        if (activity == null)
+        {
+            return handler.Handle(notification, _serviceProvider, PublishCore, cancellationToken);
+        }
+
+        activity.SetTag("dispatcher.notification", notification.GetType().FullName);
+
+        return PublishWithActivity(activity, handler, notification, cancellationToken);
+    }
+
+    private async Task PublishWithActivity(Activity activity, NotificationHandlerWrapper handler, INotification notification, CancellationToken cancellationToken)
+    {
+        using (activity)
+        {
+            try
+            {
+                await handler.Handle(notification, _serviceProvider, PublishCore, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                activity.SetTag("exception.type", exception.GetType().FullName);
+                activity.SetStatus(ActivityStatusCode.Error, exception.Message);
+                throw;
+            }
+        }
+    }
+
+    private static async Task<TResponse> HandleAndCast<TResponse>(Task<object?> task)
+        => (TResponse)(await task.ConfigureAwait(false))!;
+
+    private static async IAsyncEnumerable<TResponse> CastStream<TResponse>(
+        IAsyncEnumerable<object?> source,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        await foreach (var item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
+        {
+            yield return (TResponse)item!;
+        }
+    }
+
+    /// <summary>
+    /// Builds the wrapper for a request type. The response type is the one the request declares:
+    /// <paramref name="preferredResponse"/> when the request implements exactly that
+    /// <see cref="IRequest{TResponse}"/>, otherwise the first one it implements.
+    /// </summary>
+    private static RequestHandlerBase CreateRequestHandler(Type requestType, Type? preferredResponse)
+    {
+        var responseType = FindResponseType(requestType, typeof(IRequest<>), preferredResponse)
+                           ?? throw new ArgumentException($"{requestType.Name} does not implement {nameof(IRequest)}", "request");
+
+        var wrapper = Activator.CreateInstance(typeof(RequestHandlerWrapperImpl<,>).MakeGenericType(requestType, responseType))
+                      ?? throw new InvalidOperationException($"Could not create wrapper for type {requestType}");
+
+        return (RequestHandlerBase)wrapper;
+    }
+
+    private static StreamRequestHandlerBase CreateStreamHandler(Type requestType, Type? preferredResponse)
+    {
+        var responseType = FindResponseType(requestType, typeof(IStreamRequest<>), preferredResponse)
+                           ?? throw new ArgumentException($"{requestType.Name} does not implement IStreamRequest<TResponse>", "request");
+
+        var wrapper = Activator.CreateInstance(typeof(StreamRequestHandlerWrapperImpl<,>).MakeGenericType(requestType, responseType))
+                      ?? throw new InvalidOperationException($"Could not create wrapper for type {requestType}");
+
+        return (StreamRequestHandlerBase)wrapper;
+    }
+
+    private static Type? FindResponseType(Type requestType, Type openInterface, Type? preferredResponse)
+    {
+        Type? first = null;
+
+        foreach (var candidate in requestType.GetInterfaces())
+        {
+            if (!candidate.IsGenericType || candidate.GetGenericTypeDefinition() != openInterface)
+            {
+                continue;
+            }
+
+            var response = candidate.GetGenericArguments()[0];
+
+            if (response == preferredResponse)
+            {
+                return response;
+            }
+
+            first ??= response;
+        }
+
+        return first;
     }
 }

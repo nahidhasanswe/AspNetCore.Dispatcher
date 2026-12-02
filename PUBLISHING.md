@@ -80,7 +80,15 @@ policy, the secret and the workflow permission are all correct.
 
 ### 1. Set the version
 
-Version lives in `src/AspNetCore.Dispatcher/AspNetCore.Dispatcher.csproj`:
+Two packages are versioned and released independently, each from its own tag and its own csproj:
+
+| Package | Version file | Tag |
+|---|---|---|
+| `AspNet.Core.Dispatcher` | `src/AspNetCore.Dispatcher/AspNetCore.Dispatcher.csproj` | `v1.0.0` |
+| `AspNet.Core.Dispatcher.Http` | `src/AspNetCore.Dispatcher.Http/AspNetCore.Dispatcher.Http.csproj` | `http-v1.0.0-preview.1` |
+
+The release fails if the tag differs from that package's csproj version. Publish a new `AspNet.Core.Dispatcher`
+version before an Http release that needs it, since Http depends on the core package at the version it was built against.
 
 ```xml
 <VersionPrefix>1.0.0</VersionPrefix>

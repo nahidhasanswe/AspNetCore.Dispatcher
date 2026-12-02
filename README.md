@@ -127,6 +127,7 @@ cfg.AddOpenBehavior(typeof(LoggingBehavior<,>));
 | [Exception handling](https://github.com/nahidhasanswe/AspNetCore.Dispatcher/blob/main/docs/exception-handling.md) | Recovering handlers, observing actions, specificity rules |
 | [Configuration](https://github.com/nahidhasanswe/AspNetCore.Dispatcher/blob/main/docs/configuration.md) | Every `DispatcherServiceConfiguration` option, lifetimes, scanning, generic handlers |
 | [ASP.NET Core integration](https://github.com/nahidhasanswe/AspNetCore.Dispatcher/blob/main/docs/aspnet-core.md) | Controllers, minimal APIs, scopes, background services, exception mapping |
+| [Built-in features](https://github.com/nahidhasanswe/AspNetCore.Dispatcher/blob/main/docs/built-in-features.md) | Validation, `Result<T>`, logging, tracing, publishers, minimal API endpoints |
 | [Testing](https://github.com/nahidhasanswe/AspNetCore.Dispatcher/blob/main/docs/testing.md) | Unit-testing handlers and behaviors, integration tests, faking the dispatcher |
 | [Migrating from MediatR](https://github.com/nahidhasanswe/AspNetCore.Dispatcher/blob/main/docs/migrating-from-mediatr.md) | Name-by-name mapping, the two behavior differences, bulk find-and-replace |
 | [How it works](https://github.com/nahidhasanswe/AspNetCore.Dispatcher/blob/main/docs/architecture.md) | Wrappers, caching, the void-handler adapter, performance and AOT notes |

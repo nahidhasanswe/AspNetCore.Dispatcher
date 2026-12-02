@@ -3,7 +3,8 @@ name: Release
 on:
   push:
     tags:
-      - 'v*'
+      - 'v*'        # releases AspNet.Core.Dispatcher, e.g. v1.0.0
+      - 'http-v*'   # releases AspNet.Core.Dispatcher.Http, e.g. http-v1.0.0-preview.1
   # A manual run is a rehearsal: it builds, tests, packs and performs the real OIDC
   # exchange, but skips the tag-only steps that publish.
   workflow_dispatch:
@@ -28,13 +29,23 @@ jobs:
             8.0.x
             9.0.x
 
+      # The two packages are versioned and released independently, each from its own tag.
       - name: Verify the tag matches the project version
         id: version
         if: startsWith(github.ref, 'refs/tags/')
         run: |
-          tag="${GITHUB_REF_NAME#v}"
-          prefix=$(grep -oPm1 '(?<=<VersionPrefix>)[^<]+' src/AspNetCore.Dispatcher/AspNetCore.Dispatcher.csproj)
-          suffix=$(grep -oPm1 '(?<=<VersionSuffix>)[^<]*' src/AspNetCore.Dispatcher/AspNetCore.Dispatcher.csproj || true)
+          if [[ "$GITHUB_REF_NAME" == http-v* ]]; then
+            tag="${GITHUB_REF_NAME#http-v}"
+            csproj=src/AspNetCore.Dispatcher.Http/AspNetCore.Dispatcher.Http.csproj
+            package=AspNet.Core.Dispatcher.Http
+          else
+            tag="${GITHUB_REF_NAME#v}"
+            csproj=src/AspNetCore.Dispatcher/AspNetCore.Dispatcher.csproj
+            package=AspNet.Core.Dispatcher
+          fi
+
+          prefix=$(grep -oPm1 '(?<=<VersionPrefix>)[^<]+' "$csproj")
+          suffix=$(grep -oPm1 '(?<=<VersionSuffix>)[^<]*' "$csproj" || true)
 
           if [ -n "$suffix" ]; then
             project="$prefix-$suffix"
@@ -42,14 +53,16 @@ jobs:
             project="$prefix"
           fi
 
-          echo "tag=$tag project=$project"
+          echo "tag=$tag $csproj=$project"
 
           if [ "$tag" != "$project" ]; then
-            echo "::error::Tag $tag does not match the project version $project. Update the csproj or retag."
+            echo "::error::Tag $tag does not match the version $project in $csproj. Update the csproj or retag."
             exit 1
           fi
 
           echo "version=$tag" >> "$GITHUB_OUTPUT"
+          echo "csproj=$csproj" >> "$GITHUB_OUTPUT"
+          echo "package=$package" >> "$GITHUB_OUTPUT"
 
       - name: Restore
         run: dotnet restore
@@ -60,8 +73,15 @@ jobs:
       - name: Test
         run: dotnet test --configuration Release --no-build --verbosity normal
 
+      # A tag packs only the package it names. A manual rehearsal packs both.
       - name: Pack
-        run: dotnet pack src/AspNetCore.Dispatcher/AspNetCore.Dispatcher.csproj --configuration Release --no-build --output ./artifacts
+        run: |
+          if [ -n "${{ steps.version.outputs.csproj }}" ]; then
+            dotnet pack "${{ steps.version.outputs.csproj }}" --configuration Release --no-build --output ./artifacts
+          else
+            dotnet pack src/AspNetCore.Dispatcher/AspNetCore.Dispatcher.csproj --configuration Release --no-build --output ./artifacts
+            dotnet pack src/AspNetCore.Dispatcher.Http/AspNetCore.Dispatcher.Http.csproj --configuration Release --no-build --output ./artifacts
+          fi
 
       # Trusted Publishing: exchange the job's OIDC token for a temporary nuget.org API
       # key. The key lasts one hour and each token buys exactly one key, so this step
@@ -105,7 +125,7 @@ jobs:
             Install:
 
             ```
-            dotnet add package AspNetCore.Dispatcher --version ${{ steps.version.outputs.version }}
+            dotnet add package ${{ steps.version.outputs.package }} --version ${{ steps.version.outputs.version }}
             ```
 
             See [CHANGELOG.md](https://github.com/nahidhasanswe/AspNetCore.Dispatcher/blob/main/CHANGELOG.md) for what changed.
